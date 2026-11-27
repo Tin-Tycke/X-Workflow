@@ -48,6 +48,17 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
     collabMode === "api" && validateProviderConfig(currentProvider).valid;
 
   const [generating, setGenerating] = useState(false);
+  const [findingImages, setFindingImages] = useState(false);
+  const [imageNotice, setImageNotice] = useState<string | null>(null);
+  const [candidateImages, setCandidateImages] = useState<
+    Array<{
+      url: string;
+      alt: string;
+      sourceTitle: string;
+      sourceUrl: string;
+      dataUrl: string;
+    }>
+  >([]);
   const [sectionBusyId, setSectionBusyId] = useState<string | null>(null);
   const [opinionSectionId, setOpinionSectionId] = useState<string | null>(null);
   const [opinionDraft, setOpinionDraft] = useState("");
@@ -124,6 +135,100 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
       setErrorMsg("网络请求失败 请检查网络或 API Base URL");
     } finally {
       setGenerating(false);
+    }
+  };
+
+  const handleAutoFindImages = async () => {
+    setFindingImages(true);
+    setImageNotice(null);
+    const sourceUrls: Array<{ url: string; title?: string }> = [];
+    const seen = new Set<string>();
+    const addUrl = (url?: string, title?: string) => {
+      if (!url || seen.has(url)) return;
+      seen.add(url);
+      sourceUrls.push({ url, title });
+    };
+    if (project.selectedHotTopic?.url) {
+      addUrl(project.selectedHotTopic.url, project.selectedHotTopic.source);
+    }
+    for (const item of project.intelItems ?? []) {
+      if (item.selected && item.url) addUrl(item.url, item.title);
+    }
+    for (const link of project.firstReplyLinks ?? []) {
+      addUrl(link, "核实出处");
+    }
+
+    try {
+      const res = await fetch("/api/tools/find-images", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          topic: project.activeTitle || project.topicKeyword,
+          sourceUrls,
+          sections: project.sections.map((s) => ({
+            id: s.id,
+            heading: s.heading,
+            content: s.content,
+          })),
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        matchedCount?: number;
+        candidateCount?: number;
+        sectionMatches?: Record<
+          string,
+          { dataUrl: string; caption: string; sourceUrl: string; sourceTitle: string }
+        >;
+        candidates?: Array<{
+          url: string;
+          alt: string;
+          sourceTitle: string;
+          sourceUrl: string;
+          dataUrl: string;
+        }>;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        setImageNotice(data.error || "自动抓图失败 请稍后重试");
+        return;
+      }
+      if (data.candidates) {
+        setCandidateImages(data.candidates);
+      }
+      const matches = data.sectionMatches ?? {};
+      for (const [secId, match] of Object.entries(matches)) {
+        updateSection(secId, {
+          imageDataUrl: match.dataUrl,
+          imageCaption: match.caption,
+        });
+      }
+      setImageNotice(
+        `AI 已从原文及公开图源抓回 ${data.candidateCount ?? 0} 张真实图片 并自动匹配到 ${
+          data.matchedCount ?? 0
+        } 个大段落 请直接审核（可一键换图 脱敏或移除）`
+      );
+    } catch {
+      setImageNotice("抓图请求失败 请检查网络");
+    } finally {
+      setFindingImages(false);
+    }
+  };
+
+  const handleSwapSectionImage = (sectionId: string, currentDataUrl?: string) => {
+    if (candidateImages.length === 0) {
+      void handleAutoFindImages();
+      return;
+    }
+    const idx = candidateImages.findIndex((c) => c.dataUrl === currentDataUrl);
+    const next = candidateImages[(idx + 1) % candidateImages.length];
+    if (next) {
+      updateSection(sectionId, {
+        imageDataUrl: next.dataUrl,
+        imageCaption: `原文配图（${next.sourceTitle}）${
+          next.alt && next.alt !== next.sourceTitle ? ` ${next.alt}` : ""
+        }`.slice(0, 80),
+      });
     }
   };
 
@@ -261,6 +366,20 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
 
             <button
               type="button"
+              onClick={() => void handleAutoFindImages()}
+              disabled={findingImages}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 px-3.5 py-2 text-xs font-medium text-white transition hover:bg-zinc-800 disabled:opacity-60"
+            >
+              {findingImages ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <ImageIcon className="h-3.5 w-3.5" />
+              )}
+              {findingImages ? "AI 抓原文图中..." : "AI 自动配全篇原图"}
+            </button>
+
+            <button
+              type="button"
               onClick={handleCopyPrompt}
               className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50"
             >
@@ -287,6 +406,12 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
             </button>
           </div>
         </div>
+
+        {imageNotice && (
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-900">
+            {imageNotice}
+          </div>
+        )}
 
         {errorMsg && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
@@ -556,17 +681,17 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
                   </div>
                 )}
 
-                {/* Attached Screenshot Thumbnail */}
+                {/* Attached Screenshot Thumbnail (Review & Swap) */}
                 {section.imageDataUrl && (
-                  <div className="flex items-center gap-3 rounded-xl border border-zinc-200 bg-zinc-50/60 p-2.5">
+                  <div className="flex flex-wrap items-center gap-3 rounded-xl border border-emerald-200/80 bg-emerald-50/30 p-2.5">
                     <img
                       src={section.imageDataUrl}
                       alt={section.imageCaption || "段落真实截图"}
                       className="h-16 w-28 rounded-lg border border-zinc-200 object-cover"
                     />
-                    <div className="flex-1 space-y-1">
-                      <div className="text-xs font-medium text-zinc-700">
-                        已挂载处理后真实截图
+                    <div className="min-w-[160px] flex-1 space-y-1">
+                      <div className="text-xs font-medium text-emerald-800">
+                        AI 已配图 待你审核
                       </div>
                       <input
                         type="text"
@@ -577,18 +702,39 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
                           })
                         }
                         placeholder="图片说明（选填）"
-                        className="w-full bg-transparent text-xs text-zinc-500 placeholder:text-zinc-400 focus:outline-none"
+                        className="w-full bg-transparent text-xs text-zinc-600 placeholder:text-zinc-400 focus:outline-none"
                       />
                     </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateSection(section.id, { imageDataUrl: undefined })
-                      }
-                      className="rounded-lg px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-200/60 hover:text-red-600"
-                    >
-                      移除
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleSwapSectionImage(
+                            section.id,
+                            section.imageDataUrl
+                          )
+                        }
+                        className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs text-zinc-700 hover:bg-zinc-50"
+                      >
+                        换一张原图
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setScreenshotSectionId(section.id)}
+                        className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs text-zinc-700 hover:bg-zinc-50"
+                      >
+                        脱敏 / 红框
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateSection(section.id, { imageDataUrl: undefined })
+                        }
+                        className="rounded-lg px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-200/60 hover:text-red-600"
+                      >
+                        移除
+                      </button>
+                    </div>
                   </div>
                 )}
 

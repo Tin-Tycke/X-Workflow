@@ -63,8 +63,9 @@ describe("WorkflowApp full 7-upgrade experience", () => {
       screen.getByText("东南亚数据中心算力交付将推迟一个季度")
     ).toBeInTheDocument();
 
-    // Go to Step 2 -> Point 5: Per-section actions (续写 / 加我的观点 / 换一版 / 配图脱敏)
+    // Go to Step 2 -> Point 5: Per-section actions + AI auto-find original images
     fireEvent.click(screen.getByText("带入资料 开始写稿"));
+    expect(screen.getByText("AI 自动配全篇原图")).toBeInTheDocument();
     expect(screen.getAllByText("续写扩充").length).toBeGreaterThan(0);
     expect(screen.getAllByText("加我的观点").length).toBeGreaterThan(0);
     expect(screen.getAllByText("换一版").length).toBeGreaterThan(0);
@@ -74,12 +75,15 @@ describe("WorkflowApp full 7-upgrade experience", () => {
   it("renders Step 3 multi-layout/font 5:2 cover and Step 4 X Articles local asset pack", () => {
     render(<WorkflowApp />);
 
-    // Point 6: Step 3 5:2 cover layouts & fonts
+    // Point 6: Step 3 5:2 cover layouts, fonts, AI image gen, brand logos & randomizer
     fireEvent.click(screen.getByText("视觉"));
     expect(screen.getByText("左对齐编辑风")).toBeInTheDocument();
     expect(screen.getByText("居中大字报")).toBeInTheDocument();
     expect(screen.getByText("左右分栏")).toBeInTheDocument();
     expect(screen.getByText("杂志衬线体")).toBeInTheDocument();
+    expect(screen.getByText("主体 Logo")).toBeInTheDocument();
+    expect(screen.getByText("随机换风格与文案")).toBeInTheDocument();
+    expect(screen.getByText("纯 AI 画面（不叠加文字）")).toBeInTheDocument();
     expect(screen.getByText("下载 5:2 高清封面 PNG")).toBeInTheDocument();
 
     // Point 7: Step 4 X Articles pack + pre-flight checks

@@ -43,7 +43,9 @@ export function WorkflowApp() {
           {currentStep === 2 && (
             <StepDraft onOpenSettings={() => setSettingsOpen(true)} />
           )}
-          {currentStep === 3 && <StepVisual />}
+          {currentStep === 3 && (
+            <StepVisual onOpenSettings={() => setSettingsOpen(true)} />
+          )}
           {currentStep === 4 && <StepExport />}
         </div>
 

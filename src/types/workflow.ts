@@ -143,6 +143,10 @@ export interface CoverConfig {
   theme: CoverTheme;
   layout: CoverLayout;
   font: CoverFont;
+  aiBgDataUrl?: string;
+  brandName?: string;
+  brandLogoDataUrl?: string;
+  hideText?: boolean;
   dataUrl?: string;
 }
 

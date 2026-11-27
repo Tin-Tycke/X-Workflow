@@ -1,10 +1,25 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, Download } from "lucide-react";
+import {
+  Building2,
+  Check,
+  Copy,
+  Download,
+  Loader2,
+  Shuffle,
+  Sparkles,
+  Trash2,
+  Upload,
+} from "lucide-react";
+import { validateProviderConfig } from "@/lib/providers";
 import { useSettingsStore } from "@/store/useSettingsStore";
 import { useWorkflowStore } from "@/store/useWorkflowStore";
 import type { CoverFont, CoverLayout, CoverTheme } from "@/types/workflow";
+
+interface StepVisualProps {
+  onOpenSettings: () => void;
+}
 
 const COVER_THEMES: Array<{
   id: CoverTheme;
@@ -83,6 +98,17 @@ const COVER_FONTS: Array<{ id: CoverFont; name: string; cssFamily: string }> = [
   },
 ];
 
+const QUICK_BRANDS = [
+  { name: "OpenAI", domain: "openai.com" },
+  { name: "Anthropic", domain: "anthropic.com" },
+  { name: "Nvidia", domain: "nvidia.com" },
+  { name: "Google", domain: "google.com" },
+  { name: "Apple", domain: "apple.com" },
+  { name: "xAI", domain: "x.ai" },
+  { name: "Cursor", domain: "cursor.com" },
+  { name: "GitHub", domain: "github.com" },
+];
+
 function wrapText(
   ctx: CanvasRenderingContext2D,
   text: string,
@@ -104,11 +130,21 @@ function wrapText(
   return lines.slice(0, 3);
 }
 
-export function StepVisual() {
+export function StepVisual({ onOpenSettings }: StepVisualProps) {
   const { project, updateCover } = useWorkflowStore();
-  const author = useSettingsStore((s) => s.author);
+  const { author, collabMode, activeProvider, providers } = useSettingsStore();
+  const currentProvider = providers[activeProvider];
+  const isApiReady =
+    collabMode === "api" && validateProviderConfig(currentProvider).valid;
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [styleHint, setStyleHint] = useState("");
+  const [customDomain, setCustomDomain] = useState("");
+  const [loadingLogo, setLoadingLogo] = useState(false);
+  const [generatingCover, setGeneratingCover] = useState(false);
+  const [coverNotice, setCoverNotice] = useState<string | null>(null);
+  const [copiedArtPrompt, setCopiedArtPrompt] = useState(false);
 
   const theme =
     COVER_THEMES.find((t) => t.id === project.cover.theme) ?? COVER_THEMES[0];
@@ -122,6 +158,33 @@ export function StepVisual() {
   const displaySubtitle =
     project.cover.subtitle || "简洁副标题 一眼看懂核心判断";
   const displayBadge = project.cover.badge || "X-WORKFLOW";
+  const aiBgDataUrl = project.cover.aiBgDataUrl;
+  const brandLogoDataUrl = project.cover.brandLogoDataUrl;
+  const hideText = Boolean(project.cover.hideText);
+
+  const drawBrandLogo = (
+    ctx: CanvasRenderingContext2D,
+    W: number,
+    H: number
+  ) => {
+    if (!brandLogoDataUrl) return;
+    const logoImg = new Image();
+    logoImg.onload = () => {
+      const boxSize = 210;
+      const x = layout === "center-hero" ? W / 2 - 52 : W - 310;
+      const y = layout === "center-hero" ? 56 : H / 2 - boxSize / 2;
+      const size = layout === "center-hero" ? 104 : boxSize;
+
+      ctx.save();
+      ctx.fillStyle = "rgba(255,255,255,0.92)";
+      ctx.beginPath();
+      ctx.roundRect(x - 16, y - 16, size + 32, size + 32, 32);
+      ctx.fill();
+      ctx.drawImage(logoImg, x, y, size, size);
+      ctx.restore();
+    };
+    logoImg.src = brandLogoDataUrl;
+  };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -134,79 +197,116 @@ export function StepVisual() {
     canvas.width = W;
     canvas.height = H;
 
-    // Background gradient
-    const grad = ctx.createLinearGradient(0, 0, W, H);
-    grad.addColorStop(0, theme.bgFrom);
-    grad.addColorStop(1, theme.bgTo);
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, W, H);
+    const drawTypography = (hasPhotoBg: boolean) => {
+      if (hideText) return;
 
-    // Subtle accent bar
-    ctx.fillStyle = theme.accent;
-    if (layout === "left-editorial") {
-      ctx.fillRect(80, 96, 8, 408);
-    } else if (layout === "split-card") {
-      ctx.globalAlpha = 0.12;
-      ctx.fillRect(W - 440, 0, 440, H);
-      ctx.globalAlpha = 1;
-    } else if (layout === "minimal-quote") {
-      ctx.fillRect(100, 120, 72, 6);
-    }
+      const textColor = hasPhotoBg ? "#ffffff" : theme.text;
+      const subColor = hasPhotoBg ? "#e4e4e7" : theme.subText;
 
-    const titleWeight = fontMeta.id === "impact" ? "900" : "700";
-    const titleSize = layout === "center-hero" ? 72 : 66;
+      if (hasPhotoBg) {
+        const scrim = ctx.createLinearGradient(0, 0, W, H);
+        scrim.addColorStop(0, "rgba(9,9,11,0.72)");
+        scrim.addColorStop(0.6, "rgba(9,9,11,0.45)");
+        scrim.addColorStop(1, "rgba(9,9,11,0.28)");
+        ctx.fillStyle = scrim;
+        ctx.fillRect(0, 0, W, H);
+      }
 
-    // Badge & handle
-    ctx.fillStyle = theme.subText;
-    ctx.font = `600 22px ${fontMeta.cssFamily}`;
-    if (layout === "center-hero") {
-      ctx.textAlign = "center";
-      ctx.fillText(`${displayBadge}   ${author.handle}`, W / 2, 110);
-    } else {
-      ctx.textAlign = "left";
-      const xStart = layout === "left-editorial" ? 120 : 100;
-      ctx.fillText(displayBadge, xStart, 100);
-      ctx.textAlign = "right";
-      ctx.fillText(author.handle, W - 90, 100);
-    }
-
-    // Main Title
-    ctx.fillStyle = theme.text;
-    ctx.font = `${titleWeight} ${titleSize}px ${fontMeta.cssFamily}`;
-    const maxWidth =
-      layout === "split-card" ? 860 : layout === "center-hero" ? 1160 : 1180;
-    const lines = wrapText(ctx, displayTitle, maxWidth);
-
-    if (layout === "center-hero") {
-      ctx.textAlign = "center";
-      const startY = H / 2 - ((lines.length - 1) * 86) / 2;
-      lines.forEach((line, i) => {
-        ctx.fillText(line, W / 2, startY + i * 86);
-      });
-      ctx.fillStyle = theme.subText;
-      ctx.font = `400 28px ${fontMeta.cssFamily}`;
-      ctx.fillText(displaySubtitle, W / 2, startY + lines.length * 86 + 24);
-    } else {
-      ctx.textAlign = "left";
-      const xStart = layout === "left-editorial" ? 120 : 100;
-      const startY = layout === "minimal-quote" ? 235 : 240;
-      lines.forEach((line, i) => {
-        ctx.fillText(line, xStart, startY + i * 84);
-      });
-      ctx.fillStyle = theme.subText;
-      ctx.font = `400 28px ${fontMeta.cssFamily}`;
-      ctx.fillText(displaySubtitle, xStart, startY + lines.length * 84 + 28);
-    }
-
-    // Right accent badge for split-card
-    if (layout === "split-card") {
-      ctx.textAlign = "center";
       ctx.fillStyle = theme.accent;
-      ctx.font = `800 54px ${fontMeta.cssFamily}`;
-      ctx.fillText("5:2", W - 220, H / 2 - 10);
-      ctx.fillStyle = theme.subText;
-      ctx.font = `500 22px ${fontMeta.cssFamily}`;
-      ctx.fillText("X ARTICLE COVER", W - 220, H / 2 + 40);
+      if (layout === "left-editorial") {
+        ctx.fillRect(80, 96, 8, 408);
+      } else if (layout === "split-card" && !hasPhotoBg) {
+        ctx.globalAlpha = 0.12;
+        ctx.fillRect(W - 440, 0, 440, H);
+        ctx.globalAlpha = 1;
+      } else if (layout === "minimal-quote") {
+        ctx.fillRect(100, 120, 72, 6);
+      }
+
+      const titleWeight = fontMeta.id === "impact" ? "900" : "700";
+      const titleSize = layout === "center-hero" ? 72 : 66;
+
+      ctx.fillStyle = subColor;
+      ctx.font = `600 22px ${fontMeta.cssFamily}`;
+      if (layout === "center-hero") {
+        ctx.textAlign = "center";
+        ctx.fillText(`${displayBadge}   ${author.handle}`, W / 2, 110);
+      } else {
+        ctx.textAlign = "left";
+        const xStart = layout === "left-editorial" ? 120 : 100;
+        ctx.fillText(displayBadge, xStart, 100);
+        ctx.textAlign = "right";
+        ctx.fillText(author.handle, W - 90, 100);
+      }
+
+      ctx.fillStyle = textColor;
+      ctx.font = `${titleWeight} ${titleSize}px ${fontMeta.cssFamily}`;
+      const maxWidth =
+        layout === "split-card" ? 860 : layout === "center-hero" ? 1160 : 1180;
+      const lines = wrapText(ctx, displayTitle, maxWidth);
+
+      if (layout === "center-hero") {
+        ctx.textAlign = "center";
+        const startY = H / 2 - ((lines.length - 1) * 86) / 2;
+        lines.forEach((line, i) => {
+          ctx.fillText(line, W / 2, startY + i * 86);
+        });
+        ctx.fillStyle = subColor;
+        ctx.font = `400 28px ${fontMeta.cssFamily}`;
+        ctx.fillText(displaySubtitle, W / 2, startY + lines.length * 86 + 24);
+      } else {
+        ctx.textAlign = "left";
+        const xStart = layout === "left-editorial" ? 120 : 100;
+        const startY = layout === "minimal-quote" ? 235 : 240;
+        lines.forEach((line, i) => {
+          ctx.fillText(line, xStart, startY + i * 84);
+        });
+        ctx.fillStyle = subColor;
+        ctx.font = `400 28px ${fontMeta.cssFamily}`;
+        ctx.fillText(displaySubtitle, xStart, startY + lines.length * 84 + 28);
+      }
+
+      if (layout === "split-card" && !hasPhotoBg) {
+        ctx.textAlign = "center";
+        ctx.fillStyle = theme.accent;
+        ctx.font = `800 54px ${fontMeta.cssFamily}`;
+        ctx.fillText("5:2", W - 220, H / 2 - 10);
+        ctx.fillStyle = subColor;
+        ctx.font = `500 22px ${fontMeta.cssFamily}`;
+        ctx.fillText("X ARTICLE COVER", W - 220, H / 2 + 40);
+      }
+    };
+
+    if (aiBgDataUrl) {
+      const img = new Image();
+      img.onload = () => {
+        // Aspect-fill center crop to exact 1500x600
+        const targetRatio = W / H;
+        const imgRatio = img.naturalWidth / img.naturalHeight;
+        let sx = 0;
+        let sy = 0;
+        let sw = img.naturalWidth;
+        let sh = img.naturalHeight;
+        if (imgRatio > targetRatio) {
+          sw = img.naturalHeight * targetRatio;
+          sx = (img.naturalWidth - sw) / 2;
+        } else {
+          sh = img.naturalWidth / targetRatio;
+          sy = (img.naturalHeight - sh) / 2;
+        }
+        ctx.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
+        drawTypography(true);
+        drawBrandLogo(ctx, W, H);
+      };
+      img.src = aiBgDataUrl;
+    } else {
+      const grad = ctx.createLinearGradient(0, 0, W, H);
+      grad.addColorStop(0, theme.bgFrom);
+      grad.addColorStop(1, theme.bgTo);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, W, H);
+      drawTypography(false);
+      drawBrandLogo(ctx, W, H);
     }
   }, [
     theme,
@@ -216,7 +316,127 @@ export function StepVisual() {
     displaySubtitle,
     displayBadge,
     author.handle,
+    aiBgDataUrl,
+    brandLogoDataUrl,
+    hideText,
   ]);
+
+  const handleAiGenerateCover = async () => {
+    setCoverNotice(null);
+    setGeneratingCover(true);
+    try {
+      const res = await fetch("/api/ai/cover-image", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: displayTitle,
+          subtitle: displaySubtitle,
+          styleHint,
+          provider: {
+            id: currentProvider.id,
+            protocol: currentProvider.protocol,
+            apiKey: currentProvider.apiKey,
+            baseUrl: currentProvider.baseUrl,
+            model: currentProvider.model,
+          },
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        imageDataUrl?: string;
+        prompt?: string;
+        error?: string;
+      };
+      if (res.ok && data.imageDataUrl) {
+        updateCover({
+          aiBgDataUrl: data.imageDataUrl,
+          dataUrl: data.imageDataUrl,
+        });
+        setCoverNotice("AI 5:2 封面底图已生成 已自动裁切适配 1500×600");
+      } else {
+        if (data.prompt) {
+          try {
+            await navigator.clipboard.writeText(data.prompt);
+            setCopiedArtPrompt(true);
+            setTimeout(() => setCopiedArtPrompt(false), 2500);
+          } catch {
+            // ignore clipboard failure
+          }
+        }
+        setCoverNotice(data.error || "AI 生图失败 请检查 API Key 与生图权限");
+      }
+    } catch {
+      setCoverNotice("请求 AI 生图接口失败 请检查网络");
+    } finally {
+      setGeneratingCover(false);
+    }
+  };
+
+  const handlePickBrandLogo = async (name: string, domain: string) => {
+    setLoadingLogo(true);
+    setCoverNotice(null);
+    try {
+      const res = await fetch(
+        `/api/tools/brand-logo?domain=${encodeURIComponent(domain)}`
+      );
+      const data = (await res.json()) as {
+        ok?: boolean;
+        dataUrl?: string;
+        error?: string;
+      };
+      if (res.ok && data.dataUrl) {
+        updateCover({
+          brandName: name,
+          brandLogoDataUrl: data.dataUrl,
+          layout: layout === "center-hero" ? "center-hero" : "split-card",
+        });
+        setCoverNotice(`已加载 ${name} 官方 Logo 作为 5:2 封面视觉主体`);
+      } else {
+        setCoverNotice(data.error || "获取 Logo 失败");
+      }
+    } finally {
+      setLoadingLogo(false);
+    }
+  };
+
+  const handleRandomizeCoverStyleAndCopy = () => {
+    const nextLayout =
+      COVER_LAYOUTS[Math.floor(Math.random() * COVER_LAYOUTS.length)].id;
+    const nextFont =
+      COVER_FONTS[Math.floor(Math.random() * COVER_FONTS.length)].id;
+    const nextTheme =
+      COVER_THEMES[Math.floor(Math.random() * COVER_THEMES.length)].id;
+    const titles = [
+      ...(project.titleCandidates ?? []),
+      project.activeTitle,
+    ].filter(Boolean);
+    const pickedTitle =
+      titles.length > 0
+        ? titles[Math.floor(Math.random() * titles.length)].slice(0, 22)
+        : project.cover.title;
+    const badges = ["DEEP DIVE", "实测拆解", "一手判断", "X-ARTICLE", "行业信号"];
+    const pickedBadge = badges[Math.floor(Math.random() * badges.length)];
+
+    updateCover({
+      layout: nextLayout,
+      font: nextFont,
+      theme: nextTheme,
+      title: pickedTitle,
+      badge: pickedBadge,
+    });
+  };
+
+  const handleUploadCustomBg = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        updateCover({ aiBgDataUrl: reader.result });
+      }
+    };
+    reader.readAsDataURL(file);
+  };
 
   const handleExportCoverPng = () => {
     const canvas = canvasRef.current;
@@ -237,7 +457,7 @@ export function StepVisual() {
 
   return (
     <div className="space-y-10">
-      {/* 5:2 Cover Studio */}
+      {/* 5:2 Cover Studio with One-Click AI Image Generation */}
       <section className="space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -245,7 +465,7 @@ export function StepVisual() {
               5:2 主题封面工坊（精确 1500 × 600）
             </h2>
             <p className="text-xs text-zinc-500">
-              支持切换 4 种布局 4 套字体与配色 一键导出高清 PNG 并同步进发稿包
+              支持一键 AI 生图做封面视觉 也可切换 4 种布局 4 套字体与纯画面模式
             </p>
           </div>
           <button
@@ -265,6 +485,91 @@ export function StepVisual() {
               </>
             )}
           </button>
+        </div>
+
+        {/* One-Click AI Cover Generator Bar */}
+        <div className="space-y-3 rounded-2xl border border-indigo-100 bg-indigo-50/40 p-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={styleHint}
+              onChange={(e) => setStyleHint(e.target.value)}
+              placeholder="可选：视觉风格提示（如 经济学人杂志插画 / 写实科技摄影 / 极简 3D 质感）..."
+              className="min-w-[220px] flex-1 rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => void handleAiGenerateCover()}
+              disabled={generatingCover}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-medium text-white transition hover:bg-indigo-500 disabled:opacity-60"
+            >
+              {generatingCover ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5" />
+              )}
+              {generatingCover
+                ? "AI 生图中..."
+                : isApiReady
+                ? `一键 AI 生图（${currentProvider.shortName}）`
+                : "生成生图 Prompt（可配 API 自动生图）"}
+            </button>
+
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50">
+              <Upload className="h-3.5 w-3.5" />
+              上传底图
+              <input
+                type="file"
+                accept="image/*"
+                onChange={handleUploadCustomBg}
+                className="hidden"
+              />
+            </label>
+
+            {aiBgDataUrl && (
+              <button
+                type="button"
+                onClick={() => updateCover({ aiBgDataUrl: undefined })}
+                className="inline-flex items-center gap-1 rounded-xl border border-zinc-200 bg-white px-2.5 py-2 text-xs text-zinc-500 hover:text-red-600"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                清底图
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500">
+            <label className="inline-flex cursor-pointer items-center gap-2">
+              <input
+                type="checkbox"
+                checked={hideText}
+                onChange={(e) => updateCover({ hideText: e.target.checked })}
+                className="h-3.5 w-3.5 accent-indigo-600"
+              />
+              <span>纯 AI 画面（不叠加文字）</span>
+            </label>
+            {!isApiReady && (
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="text-indigo-600 hover:underline"
+              >
+                配置 Google / ChatGPT / Grok API Key 后可一键直出图
+              </button>
+            )}
+          </div>
+
+          {coverNotice && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs text-zinc-700">
+              <span>{coverNotice}</span>
+              {copiedArtPrompt && (
+                <span className="inline-flex items-center gap-1 text-emerald-600">
+                  <Copy className="h-3 w-3" />
+                  Prompt 已复制
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Live 1500x600 Canvas */}
@@ -330,6 +635,68 @@ export function StepVisual() {
               </button>
             ))}
           </div>
+
+          {/* Company Logo Hero Selector */}
+          <div className="flex flex-wrap items-center gap-2 border-t border-zinc-200/70 pt-3">
+            <span className="inline-flex items-center gap-1 text-xs text-zinc-500">
+              <Building2 className="h-3.5 w-3.5" />
+              主体 Logo
+            </span>
+            {QUICK_BRANDS.map((b) => (
+              <button
+                key={b.domain}
+                type="button"
+                disabled={loadingLogo}
+                onClick={() => void handlePickBrandLogo(b.name, b.domain)}
+                className={`rounded-lg px-2.5 py-1 text-xs transition ${
+                  project.cover.brandName === b.name && brandLogoDataUrl
+                    ? "bg-indigo-600 font-medium text-white"
+                    : "border border-zinc-200 bg-white text-zinc-600 hover:border-indigo-300 hover:text-indigo-700"
+                }`}
+              >
+                {b.name}
+              </button>
+            ))}
+            <input
+              type="text"
+              value={customDomain}
+              onChange={(e) => setCustomDomain(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && customDomain.trim()) {
+                  e.preventDefault();
+                  void handlePickBrandLogo(
+                    customDomain.trim(),
+                    customDomain.trim()
+                  );
+                }
+              }}
+              placeholder="输入域名回车（如 tesla.com）"
+              className="w-40 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs text-zinc-800 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none"
+            />
+            {brandLogoDataUrl && (
+              <button
+                type="button"
+                onClick={() =>
+                  updateCover({ brandLogoDataUrl: undefined, brandName: "" })
+                }
+                className="text-xs text-zinc-400 hover:text-red-600"
+              >
+                移除 Logo
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between">
+          <span className="text-xs text-zinc-500">封面文字（可手动微调或一键随机换风格文案）</span>
+          <button
+            type="button"
+            onClick={handleRandomizeCoverStyleAndCopy}
+            className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 transition hover:border-indigo-300 hover:text-indigo-700"
+          >
+            <Shuffle className="h-3 w-3" />
+            随机换风格与文案
+          </button>
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -361,7 +728,7 @@ export function StepVisual() {
       <section className="space-y-3 border-t border-zinc-100 pt-8">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-medium text-zinc-900">
-            各段落真实截图状态（在 Step 2 可上传脱敏与标红框）
+            各段落配图审核状态（在 Step 2 可一键让 AI 自动抓原文图）
           </h2>
           <span className="text-xs text-zinc-500">截不到只给首评链接</span>
         </div>
@@ -383,8 +750,8 @@ export function StepVisual() {
                 }`}
               >
                 {section.imageDataUrl
-                  ? "已挂载脱敏截图 ✓"
-                  : section.imageCaption || "待上传真实截图"}
+                  ? "已配好原图 ✓"
+                  : section.imageCaption || "待 AI 自动配图"}
               </span>
             </div>
           ))}
