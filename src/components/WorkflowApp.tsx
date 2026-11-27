@@ -25,7 +25,7 @@ export function WorkflowApp() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-zinc-950 text-zinc-100">
+    <div className="flex min-h-screen flex-col bg-white text-zinc-900">
       <TopBar onOpenSettings={() => setSettingsOpen(true)} />
 
       <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-10 px-6 py-10">
@@ -35,17 +35,19 @@ export function WorkflowApp() {
           {currentStep === 1 && (
             <StepTopic onOpenSettings={() => setSettingsOpen(true)} />
           )}
-          {currentStep === 2 && <StepDraft />}
+          {currentStep === 2 && (
+            <StepDraft onOpenSettings={() => setSettingsOpen(true)} />
+          )}
           {currentStep === 3 && <StepVisual />}
           {currentStep === 4 && <StepExport />}
         </div>
 
-        <footer className="flex items-center justify-between border-t border-zinc-900 pt-6">
+        <footer className="flex items-center justify-between border-t border-zinc-100 pt-6">
           <button
             type="button"
             onClick={goPrev}
             disabled={currentStep === 1}
-            className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-100 disabled:pointer-events-none disabled:opacity-30"
+            className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 disabled:pointer-events-none disabled:opacity-30"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             上一步
@@ -55,7 +57,7 @@ export function WorkflowApp() {
             type="button"
             onClick={goNext}
             disabled={currentStep === 4}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 px-4 py-2 text-xs font-medium text-zinc-950 transition hover:bg-white disabled:pointer-events-none disabled:opacity-30"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-4 py-2 text-xs font-medium text-white transition hover:bg-zinc-800 disabled:pointer-events-none disabled:opacity-30"
           >
             下一步
             <ArrowRight className="h-3.5 w-3.5" />

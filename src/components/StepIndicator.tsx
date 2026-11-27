@@ -9,7 +9,7 @@ interface StepIndicatorProps {
 
 const STEPS: Array<{ step: WorkflowStep; label: string }> = [
   { step: 1, label: "选题" },
-  { step: 2, label: "写稿" },
+  { step: 2, label: "AI 写稿" },
   { step: 3, label: "视觉" },
   { step: 4, label: "导出" },
 ];
@@ -19,11 +19,8 @@ export function StepIndicator({
   onStepChange,
 }: StepIndicatorProps) {
   return (
-    <nav
-      aria-label="工作流步骤"
-      className="flex items-center justify-center"
-    >
-      <div className="inline-flex items-center gap-1 rounded-full border border-zinc-800/80 bg-zinc-900/50 p-1">
+    <nav aria-label="工作流步骤" className="flex items-center justify-center">
+      <div className="inline-flex items-center gap-1 rounded-full border border-zinc-200 bg-zinc-100/70 p-1">
         {STEPS.map(({ step, label }) => {
           const active = currentStep === step;
           return (
@@ -33,13 +30,13 @@ export function StepIndicator({
               onClick={() => onStepChange(step)}
               className={`flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-medium transition ${
                 active
-                  ? "bg-zinc-100 text-zinc-950 shadow-sm"
-                  : "text-zinc-400 hover:text-zinc-200"
+                  ? "bg-white text-zinc-900 shadow-sm"
+                  : "text-zinc-500 hover:text-zinc-800"
               }`}
             >
               <span
                 className={`text-[11px] ${
-                  active ? "text-zinc-600" : "text-zinc-500"
+                  active ? "text-indigo-600" : "text-zinc-400"
                 }`}
               >
                 0{step}

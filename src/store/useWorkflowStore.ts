@@ -4,6 +4,7 @@ import {
   buildAngleOptions,
   compileIntelToReference,
   getDefaultHotTopics,
+  type GeneratedDraftPayload,
 } from "@/lib/research";
 import { createSampleProject, getContentModeMeta } from "@/lib/templates";
 import type {
@@ -31,6 +32,7 @@ export interface WorkflowState {
   toggleIntelItem: (id: string) => void;
   addManualIntel: (title: string, snippet: string, url?: string) => void;
   commitIntelAndStartDraft: () => void;
+  applyGeneratedDraft: (payload: GeneratedDraftPayload) => void;
   setMode: (mode: ContentMode) => void;
   updateBrief: (
     patch: Partial<
@@ -184,6 +186,35 @@ export const useWorkflowStore = create<WorkflowState>()(
             project: {
               ...state.project,
               referenceInput: compiled || state.project.referenceInput,
+              updatedAt: nowIso(),
+            },
+          };
+        }),
+
+      applyGeneratedDraft: (payload) =>
+        set((state) => {
+          const compiled = compileIntelToReference(state.project.intelItems);
+          return {
+            currentStep: 2,
+            project: {
+              ...state.project,
+              referenceInput: compiled || state.project.referenceInput,
+              titleCandidates: payload.titleCandidates,
+              activeTitle: payload.activeTitle,
+              intro: payload.intro,
+              sections: payload.sections.map((s, idx) => ({
+                id: `sec-ai-${idx + 1}-${Date.now()}`,
+                heading: s.heading,
+                content: s.content,
+                imageCaption: s.imageCaption,
+              })),
+              cta: payload.cta,
+              cover: {
+                ...state.project.cover,
+                title: payload.coverTitle || payload.activeTitle,
+                subtitle:
+                  payload.coverSubtitle || state.project.cover.subtitle,
+              },
               updatedAt: nowIso(),
             },
           };

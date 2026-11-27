@@ -57,7 +57,7 @@ export function StepExport() {
     <div className="space-y-8">
       <section className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-sm font-medium text-zinc-200">导出发布稿</h2>
+          <h2 className="text-sm font-medium text-zinc-900">导出发布稿</h2>
           <p className="mt-1 text-xs text-zinc-500">
             {project.sections.length} 个章节 · 约 {wordCount} 字
           </p>
@@ -67,11 +67,11 @@ export function StepExport() {
           <button
             type="button"
             onClick={handleCopyMarkdown}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 px-3.5 py-2 text-xs text-zinc-300 transition hover:border-zinc-700 hover:bg-zinc-900"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50"
           >
             {copied ? (
               <>
-                <Check className="h-3.5 w-3.5 text-emerald-400" />
+                <Check className="h-3.5 w-3.5 text-emerald-600" />
                 已复制
               </>
             ) : (
@@ -86,7 +86,7 @@ export function StepExport() {
             type="button"
             onClick={handleExportDocx}
             disabled={exporting}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 px-4 py-2 text-xs font-medium text-zinc-950 transition hover:bg-white disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 px-4 py-2 text-xs font-medium text-white transition hover:bg-zinc-800 disabled:opacity-60"
           >
             <FileDown className="h-3.5 w-3.5" />
             {exporting ? "生成中..." : "导出 .docx"}
@@ -94,7 +94,7 @@ export function StepExport() {
         </div>
       </section>
 
-      <pre className="max-h-[460px] overflow-auto whitespace-pre-wrap rounded-xl border border-zinc-800/70 bg-zinc-900/30 p-6 font-mono text-xs leading-relaxed text-zinc-300">
+      <pre className="max-h-[460px] overflow-auto whitespace-pre-wrap rounded-2xl border border-zinc-200 bg-zinc-50/70 p-6 font-mono text-xs leading-relaxed text-zinc-700">
         {markdown}
       </pre>
     </div>

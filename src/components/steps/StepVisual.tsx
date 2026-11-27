@@ -10,6 +10,11 @@ const COVER_THEMES: Array<{
   className: string;
 }> = [
   {
+    id: "minimal-light",
+    name: "极简浅白",
+    className: "from-zinc-50 via-white to-indigo-50 text-zinc-900",
+  },
+  {
     id: "obsidian",
     name: "极客黑曜",
     className: "from-zinc-950 via-zinc-900 to-indigo-950 text-white",
@@ -24,11 +29,6 @@ const COVER_THEMES: Array<{
     name: "暮光渐变",
     className: "from-zinc-950 via-rose-950 to-amber-950 text-white",
   },
-  {
-    id: "minimal-light",
-    name: "极简浅灰",
-    className: "from-zinc-100 via-white to-zinc-200 text-zinc-900",
-  },
 ];
 
 export function StepVisual() {
@@ -40,10 +40,9 @@ export function StepVisual() {
 
   return (
     <div className="space-y-10">
-      {/* 5:2 Cover preview */}
       <section className="space-y-5">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-medium text-zinc-200">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-medium text-zinc-900">
             5:2 主题封面（1500 × 600）
           </h2>
           <div className="flex gap-1.5">
@@ -54,8 +53,8 @@ export function StepVisual() {
                 onClick={() => updateCover({ theme: theme.id })}
                 className={`rounded-full px-2.5 py-1 text-[11px] transition ${
                   project.cover.theme === theme.id
-                    ? "bg-zinc-100 font-medium text-zinc-950"
-                    : "text-zinc-500 hover:text-zinc-200"
+                    ? "bg-zinc-900 font-medium text-white"
+                    : "text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900"
                 }`}
               >
                 {theme.name}
@@ -65,7 +64,7 @@ export function StepVisual() {
         </div>
 
         <div
-          className={`relative flex aspect-[5/2] w-full flex-col justify-between overflow-hidden rounded-2xl border border-zinc-800 bg-gradient-to-br p-6 sm:p-10 ${activeTheme.className}`}
+          className={`relative flex aspect-[5/2] w-full flex-col justify-between overflow-hidden rounded-2xl border border-zinc-200 bg-gradient-to-br p-6 shadow-xs sm:p-10 ${activeTheme.className}`}
         >
           <div className="flex items-center justify-between">
             <span className="rounded-full border border-current/20 px-2.5 py-0.5 text-[10px] font-medium tracking-wider uppercase opacity-75">
@@ -90,44 +89,43 @@ export function StepVisual() {
             value={project.cover.title}
             onChange={(e) => updateCover({ title: e.target.value })}
             placeholder="封面主标题"
-            className="rounded-lg border border-zinc-800/80 bg-zinc-900/40 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-600 focus:outline-none"
+            className="rounded-xl border border-zinc-200 bg-zinc-50/60 px-3 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
           />
           <input
             type="text"
             value={project.cover.subtitle}
             onChange={(e) => updateCover({ subtitle: e.target.value })}
             placeholder="封面副标题"
-            className="rounded-lg border border-zinc-800/80 bg-zinc-900/40 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-600 focus:outline-none"
+            className="rounded-xl border border-zinc-200 bg-zinc-50/60 px-3 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
           />
           <input
             type="text"
             value={project.cover.badge}
             onChange={(e) => updateCover({ badge: e.target.value })}
             placeholder="角标文字"
-            className="rounded-lg border border-zinc-800/80 bg-zinc-900/40 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-600 focus:outline-none"
+            className="rounded-xl border border-zinc-200 bg-zinc-50/60 px-3 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
           />
         </div>
       </section>
 
-      {/* Red-box annotator slot */}
-      <section className="space-y-3 border-t border-zinc-900 pt-8">
+      <section className="space-y-3 border-t border-zinc-100 pt-8">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-medium text-zinc-200">
+          <h2 className="text-sm font-medium text-zinc-900">
             截图红框标注挂载位
           </h2>
           <span className="text-xs text-zinc-500">下阶段接入画布标注</span>
         </div>
 
-        <div className="divide-y divide-zinc-900 rounded-xl border border-zinc-800/70">
+        <div className="divide-y divide-zinc-100 rounded-xl border border-zinc-200 bg-white">
           {project.sections.map((section, idx) => (
             <div
               key={section.id}
               className="flex items-center justify-between gap-4 px-4 py-3 text-xs"
             >
-              <span className="truncate text-zinc-300">
+              <span className="truncate text-zinc-700">
                 0{idx + 1}. {section.heading || "未命名章节"}
               </span>
-              <span className="shrink-0 text-zinc-500">
+              <span className="shrink-0 text-zinc-400">
                 {section.imageCaption ? "已填图注" : "待上传截图"}
               </span>
             </div>

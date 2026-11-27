@@ -54,7 +54,14 @@ export interface AngleOption {
 
 export interface IntelItem {
   id: string;
-  source: "Hacker News" | "GitHub" | "Reddit" | "网页剪藏" | "AI 整理";
+  source:
+    | "新闻资讯"
+    | "Hacker News"
+    | "GitHub"
+    | "Reddit"
+    | "背景百科"
+    | "网页剪藏"
+    | "AI 整理";
   title: string;
   snippet: string;
   url?: string;

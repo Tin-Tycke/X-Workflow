@@ -12,12 +12,16 @@ import {
   Plus,
   Radar,
   Search,
+  Sparkles,
 } from "lucide-react";
 import {
   QUICK_HOTSPOT_TAGS,
+  buildDraftPrompt,
   buildIntelPrompt,
   getDefaultHotTopics,
+  type GeneratedDraftPayload,
 } from "@/lib/research";
+import { validateProviderConfig } from "@/lib/providers";
 import { CONTENT_MODES, getContentModeMeta } from "@/lib/templates";
 import { useSettingsStore } from "@/store/useSettingsStore";
 import { useWorkflowStore } from "@/store/useWorkflowStore";
@@ -41,14 +45,19 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
     addManualIntel,
     setActiveTitle,
     commitIntelAndStartDraft,
+    applyGeneratedDraft,
   } = useWorkflowStore();
 
-  const { activeProvider, providers } = useSettingsStore();
+  const { collabMode, activeProvider, providers, author } = useSettingsStore();
   const currentProvider = providers[activeProvider];
+  const isApiReady =
+    collabMode === "api" && validateProviderConfig(currentProvider).valid;
 
   const [searching, setSearching] = useState(false);
   const [customAngle, setCustomAngle] = useState("");
   const [collecting, setCollecting] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const [genError, setGenError] = useState<string | null>(null);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [showManualAdd, setShowManualAdd] = useState(false);
   const [manualTitle, setManualTitle] = useState("");
@@ -88,7 +97,7 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
     setCollecting(true);
     const query =
       project.searchQuery.trim() ||
-      project.selectedHotTopic?.tag ||
+      project.selectedHotTopic?.title ||
       project.activeTitle ||
       project.topicKeyword;
     try {
@@ -109,6 +118,45 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
       }
     } finally {
       setCollecting(false);
+    }
+  };
+
+  const handleGenerateFullArticle = async () => {
+    setGenError(null);
+    if (!isApiReady) {
+      commitIntelAndStartDraft();
+      return;
+    }
+    setGenerating(true);
+    try {
+      const prompt = buildDraftPrompt({ project, author });
+      const res = await fetch("/api/ai/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          provider: {
+            id: currentProvider.id,
+            protocol: currentProvider.protocol,
+            apiKey: currentProvider.apiKey,
+            baseUrl: currentProvider.baseUrl,
+            model: currentProvider.model,
+          },
+          prompt,
+        }),
+      });
+      const data = (await res.json()) as {
+        draft?: GeneratedDraftPayload;
+        error?: string;
+      };
+      if (!res.ok || !data.draft) {
+        setGenError(data.error || "AI 生成失败，请检查 API 配置");
+        return;
+      }
+      applyGeneratedDraft(data.draft);
+    } catch {
+      setGenError("网络请求失败，请检查网络或 API Base URL");
+    } finally {
+      setGenerating(false);
     }
   };
 
@@ -146,13 +194,13 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
 
   return (
     <div className="space-y-8">
-      {/* Breadcrumb trail for progressive narrowing */}
+      {/* Breadcrumb trail */}
       {stage !== "search" && (
-        <div className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-400">
+        <div className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-500">
           <button
             type="button"
             onClick={() => setTopicStage("search")}
-            className="rounded-md px-2 py-1 transition hover:bg-zinc-900 hover:text-zinc-100"
+            className="rounded-md px-2 py-1 transition hover:bg-zinc-100 hover:text-zinc-900"
           >
             热点
             {project.selectedHotTopic
@@ -164,31 +212,31 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
 
           {(stage === "angle" || stage === "format" || stage === "research") && (
             <>
-              <ChevronRight className="h-3.5 w-3.5 text-zinc-600" />
+              <ChevronRight className="h-3.5 w-3.5 text-zinc-400" />
               <button
                 type="button"
                 onClick={() => setTopicStage("angle")}
                 className={`rounded-md px-2 py-1 transition ${
                   stage === "angle"
-                    ? "bg-zinc-900 text-zinc-100"
-                    : "hover:bg-zinc-900 hover:text-zinc-100"
+                    ? "bg-zinc-100 font-medium text-zinc-900"
+                    : "hover:bg-zinc-100 hover:text-zinc-900"
                 }`}
               >
-                方向{project.selectedAngle ? `：${project.selectedAngle}` : ""}
+                方向：{project.selectedAngle || "AI 自动决定"}
               </button>
             </>
           )}
 
           {(stage === "format" || stage === "research") && (
             <>
-              <ChevronRight className="h-3.5 w-3.5 text-zinc-600" />
+              <ChevronRight className="h-3.5 w-3.5 text-zinc-400" />
               <button
                 type="button"
                 onClick={() => setTopicStage("format")}
                 className={`rounded-md px-2 py-1 transition ${
                   stage === "format"
-                    ? "bg-zinc-900 text-zinc-100"
-                    : "hover:bg-zinc-900 hover:text-zinc-100"
+                    ? "bg-zinc-100 font-medium text-zinc-900"
+                    : "hover:bg-zinc-100 hover:text-zinc-900"
                 }`}
               >
                 形态
@@ -201,8 +249,8 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
 
           {stage === "research" && (
             <>
-              <ChevronRight className="h-3.5 w-3.5 text-zinc-600" />
-              <span className="rounded-md bg-indigo-500/15 px-2 py-1 text-indigo-300">
+              <ChevronRight className="h-3.5 w-3.5 text-zinc-400" />
+              <span className="rounded-md bg-indigo-50 px-2 py-1 font-medium text-indigo-700">
                 收集消息
               </span>
             </>
@@ -214,15 +262,14 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
       {stage === "search" && (
         <div className="space-y-8 pt-2">
           <div className="space-y-2 text-center">
-            <h2 className="text-xl font-semibold tracking-tight text-zinc-100">
+            <h2 className="text-2xl font-semibold tracking-tight text-zinc-900">
               今天想抓什么热点？
             </h2>
             <p className="text-xs text-zinc-500">
-              先搜一个热点主题，再逐步细分方向、确定内容形态，最后大范围收集消息
+              全网多领域搜热点 → 选方向（可跳过）→ 定形态 → 收集消息并交给 AI 自动成稿
             </p>
           </div>
 
-          {/* Search bar */}
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -230,18 +277,18 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
             }}
             className="relative"
           >
-            <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+            <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
             <input
               type="text"
               value={project.searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="输入关键词搜热点（如 AI Agent、Cursor、DeepSeek、开源工具）..."
-              className="w-full rounded-2xl border border-zinc-800 bg-zinc-900/60 py-3.5 pl-11 pr-28 text-sm text-zinc-100 placeholder:text-zinc-500 transition focus:border-indigo-500/70 focus:bg-zinc-900 focus:outline-none"
+              placeholder="搜任何领域热点（科技、商业、财经、消费、工具、全球新闻...）"
+              className="w-full rounded-2xl border border-zinc-200 bg-zinc-50/70 py-3.5 pl-11 pr-28 text-sm text-zinc-900 placeholder:text-zinc-400 shadow-xs transition focus:border-indigo-500 focus:bg-white focus:outline-none"
             />
             <button
               type="submit"
               disabled={searching}
-              className="absolute right-2 top-1/2 inline-flex -translate-y-1/2 items-center gap-1.5 rounded-xl bg-zinc-100 px-3.5 py-2 text-xs font-medium text-zinc-950 transition hover:bg-white disabled:opacity-60"
+              className="absolute right-2 top-1/2 inline-flex -translate-y-1/2 items-center gap-1.5 rounded-xl bg-zinc-900 px-3.5 py-2 text-xs font-medium text-white transition hover:bg-zinc-800 disabled:opacity-60"
             >
               {searching ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -252,30 +299,28 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
             </button>
           </form>
 
-          {/* Quick domain tags */}
           <div className="flex flex-wrap items-center justify-center gap-2">
             {QUICK_HOTSPOT_TAGS.map((tag) => (
               <button
                 key={tag}
                 type="button"
                 onClick={() => void handleSearchTrends(tag)}
-                className="rounded-full border border-zinc-800/80 px-3 py-1 text-xs text-zinc-400 transition hover:border-zinc-700 hover:bg-zinc-900 hover:text-zinc-200"
+                className="rounded-full border border-zinc-200 bg-white px-3.5 py-1 text-xs text-zinc-600 transition hover:border-zinc-300 hover:bg-zinc-50 hover:text-zinc-900"
               >
                 {tag}
               </button>
             ))}
           </div>
 
-          {/* Hot topics list */}
-          <div className="space-y-2.5 pt-2">
+          <div className="space-y-3 pt-2">
             <div className="flex items-center justify-between text-xs text-zinc-500">
               <span>挑选一个主题进入细分</span>
               <button
                 type="button"
                 onClick={onOpenSettings}
-                className="transition hover:text-zinc-300"
+                className="transition hover:text-zinc-900"
               >
-                当前 AI：{currentProvider.shortName}
+                当前 AI：{currentProvider.shortName}（切换）
               </button>
             </div>
 
@@ -285,13 +330,11 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
                   key={topic.id}
                   type="button"
                   onClick={() => pickHotTopic(topic)}
-                  className="group flex w-full items-start justify-between gap-4 rounded-xl border border-zinc-800/70 bg-zinc-900/30 p-4 text-left transition hover:border-indigo-500/50 hover:bg-zinc-900/80"
+                  className="group flex w-full items-start justify-between gap-4 rounded-xl border border-zinc-200/80 bg-white p-4 text-left transition hover:border-indigo-300 hover:bg-indigo-50/30"
                 >
                   <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-medium text-zinc-100 group-hover:text-white">
-                        {topic.title}
-                      </span>
+                    <div className="text-sm font-medium text-zinc-900 group-hover:text-indigo-950">
+                      {topic.title}
                     </div>
                     <p className="text-xs leading-relaxed text-zinc-500">
                       {topic.summary}
@@ -299,10 +342,10 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
                   </div>
 
                   <div className="flex shrink-0 flex-col items-end gap-1.5">
-                    <span className="rounded-full bg-zinc-800/90 px-2 py-0.5 text-[10px] text-zinc-400">
+                    <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-[10px] font-medium text-zinc-600">
                       {topic.heat || topic.source}
                     </span>
-                    <ArrowRight className="h-3.5 w-3.5 text-zinc-600 transition group-hover:translate-x-0.5 group-hover:text-indigo-400" />
+                    <ArrowRight className="h-3.5 w-3.5 text-zinc-400 transition group-hover:translate-x-0.5 group-hover:text-indigo-600" />
                   </div>
                 </button>
               ))}
@@ -311,16 +354,26 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
         </div>
       )}
 
-      {/* STAGE 1B: Choose Angle */}
+      {/* STAGE 1B: Choose Angle (optional) */}
       {stage === "angle" && (
         <div className="space-y-6">
-          <div className="space-y-1">
-            <h2 className="text-lg font-semibold text-zinc-100">
-              你想从什么方向切入？
-            </h2>
-            <p className="text-xs text-zinc-500">
-              已选主题：{project.selectedHotTopic?.title || project.topicKeyword}
-            </p>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
+              <h2 className="text-lg font-semibold text-zinc-900">
+                你想从什么方向切入？（可选）
+              </h2>
+              <p className="text-xs text-zinc-500">
+                已选主题：{project.selectedHotTopic?.title || project.topicKeyword}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => pickAngle("")}
+              className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
+            >
+              不写方向，交给 AI 决定
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -329,13 +382,13 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
                 key={opt.id}
                 type="button"
                 onClick={() => pickAngle(opt.title)}
-                className="group rounded-xl border border-zinc-800/80 bg-zinc-900/30 p-4 text-left transition hover:border-indigo-500/60 hover:bg-zinc-900/80"
+                className="group rounded-xl border border-zinc-200 bg-white p-4 text-left transition hover:border-indigo-300 hover:bg-indigo-50/30"
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium text-zinc-100">
+                  <span className="text-sm font-medium text-zinc-900">
                     {opt.title}
                   </span>
-                  <ArrowRight className="h-3.5 w-3.5 text-zinc-600 transition group-hover:translate-x-0.5 group-hover:text-indigo-400" />
+                  <ArrowRight className="h-3.5 w-3.5 text-zinc-400 transition group-hover:translate-x-0.5 group-hover:text-indigo-600" />
                 </div>
                 <p className="mt-1.5 text-xs leading-relaxed text-zinc-500">
                   {opt.description}
@@ -358,13 +411,13 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
               type="text"
               value={customAngle}
               onChange={(e) => setCustomAngle(e.target.value)}
-              placeholder="或者输入你自己的切入方向..."
-              className="flex-1 rounded-xl border border-zinc-800/80 bg-zinc-900/40 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-600 focus:outline-none"
+              placeholder="或者简单写一句你想切入的方向..."
+              className="flex-1 rounded-xl border border-zinc-200 bg-zinc-50/60 px-3.5 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
             />
             <button
               type="submit"
               disabled={!customAngle.trim()}
-              className="rounded-xl border border-zinc-700 px-4 py-2 text-xs font-medium text-zinc-200 transition hover:bg-zinc-800 disabled:opacity-40"
+              className="rounded-xl bg-zinc-900 px-4 py-2 text-xs font-medium text-white transition hover:bg-zinc-800 disabled:opacity-40"
             >
               确定方向
             </button>
@@ -376,11 +429,11 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
       {stage === "format" && (
         <div className="space-y-6">
           <div className="space-y-1">
-            <h2 className="text-lg font-semibold text-zinc-100">
+            <h2 className="text-lg font-semibold text-zinc-900">
               打算做成什么内容形态？
             </h2>
             <p className="text-xs text-zinc-500">
-              选定形态后会自动匹配章节结构，并进入大范围情报搜集
+              选定后进入大范围情报搜集，并由 AI 按该形态自动生成全文
             </p>
           </div>
 
@@ -390,13 +443,13 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
                 key={mode.id}
                 type="button"
                 onClick={() => pickFormat(mode.id)}
-                className="group rounded-xl border border-zinc-800/80 bg-zinc-900/30 p-4 text-left transition hover:border-indigo-500/60 hover:bg-zinc-900/80"
+                className="group rounded-xl border border-zinc-200 bg-white p-4 text-left transition hover:border-indigo-300 hover:bg-indigo-50/30"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-medium text-zinc-100">
+                  <span className="text-sm font-medium text-zinc-900">
                     {mode.name}
                   </span>
-                  <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-[10px] text-zinc-400">
+                  <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-medium text-zinc-600">
                     {mode.badge}
                   </span>
                 </div>
@@ -409,38 +462,33 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
         </div>
       )}
 
-      {/* STAGE 1D: Locked Topic + Wide-range Intel Collection */}
+      {/* STAGE 1D: Locked Topic + Wide-range Intel Collection + AI Full Draft */}
       {stage === "research" && (
         <div className="space-y-8">
-          {/* Locked final topic */}
-          <div className="space-y-3 rounded-2xl border border-zinc-800/80 bg-zinc-900/30 p-5">
+          <div className="space-y-2 rounded-2xl border border-zinc-200 bg-zinc-50/70 p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs text-zinc-400">
-                已锁定主题（可直接微调标题）
-              </span>
-              <span className="rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-[11px] text-indigo-300">
+              <span className="text-xs text-zinc-500">已锁定主题</span>
+              <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-medium text-indigo-700">
                 {getContentModeMeta(project.mode).name} ·{" "}
-                {project.selectedAngle || "自定义方向"}
+                {project.selectedAngle || "AI 自动定方向"}
               </span>
             </div>
             <input
               type="text"
               value={project.activeTitle}
               onChange={(e) => setActiveTitle(e.target.value)}
-              className="w-full bg-transparent text-base font-semibold text-zinc-100 focus:outline-none"
+              className="w-full bg-transparent text-base font-semibold text-zinc-900 focus:outline-none"
             />
           </div>
 
-          {/* Wide-range intel collection actions */}
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-base font-semibold text-zinc-100">
+                <h2 className="text-base font-semibold text-zinc-900">
                   大范围收集消息
                 </h2>
                 <p className="text-xs text-zinc-500">
-                  自动聚合 Hacker News / GitHub / Reddit 公开讨论，或复制 Prompt 去{" "}
-                  {currentProvider.shortName} 深度搜集后补充
+                  聚合新闻资讯、Reddit、Hacker News、GitHub 与百科背景，收集完直接交给 AI 写全文
                 </p>
               </div>
 
@@ -449,7 +497,7 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
                   type="button"
                   onClick={() => void handleCollectIntel()}
                   disabled={collecting}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-medium text-white transition hover:bg-indigo-500 disabled:opacity-60"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 px-4 py-2 text-xs font-medium text-white transition hover:bg-zinc-800 disabled:opacity-60"
                 >
                   {collecting ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -462,12 +510,12 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
                 <button
                   type="button"
                   onClick={handleCopyIntelPrompt}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 px-3 py-2 text-xs text-zinc-300 transition hover:border-zinc-700 hover:bg-zinc-900"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs text-zinc-700 transition hover:bg-zinc-50"
                 >
                   {copiedPrompt ? (
                     <>
-                      <Check className="h-3.5 w-3.5 text-emerald-400" />
-                      已复制 Prompt
+                      <Check className="h-3.5 w-3.5 text-emerald-600" />
+                      已复制
                     </>
                   ) : (
                     <>
@@ -480,7 +528,7 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
                 <button
                   type="button"
                   onClick={() => setShowManualAdd((v) => !v)}
-                  className="inline-flex items-center gap-1 rounded-xl border border-zinc-800 px-3 py-2 text-xs text-zinc-300 transition hover:border-zinc-700 hover:bg-zinc-900"
+                  className="inline-flex items-center gap-1 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs text-zinc-700 transition hover:bg-zinc-50"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   手动补充
@@ -488,44 +536,43 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
               </div>
             </div>
 
-            {/* Manual intel paste box */}
             {showManualAdd && (
-              <div className="space-y-3 rounded-xl border border-zinc-800 bg-zinc-900/60 p-4">
+              <div className="space-y-3 rounded-xl border border-zinc-200 bg-zinc-50 p-4">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <input
                     type="text"
                     value={manualTitle}
                     onChange={(e) => setManualTitle(e.target.value)}
-                    placeholder="情报标题（如：Grok 搜集要点 / 某大 V 观点）"
-                    className="rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-600 focus:outline-none"
+                    placeholder="情报标题（如：Grok 搜集要点 / 某报道摘要）"
+                    className="rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none"
                   />
                   <input
                     type="text"
                     value={manualUrl}
                     onChange={(e) => setManualUrl(e.target.value)}
                     placeholder="来源链接（选填）"
-                    className="rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-600 focus:outline-none"
+                    className="rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
                 <textarea
                   rows={3}
                   value={manualSnippet}
                   onChange={(e) => setManualSnippet(e.target.value)}
-                  placeholder="粘贴你从 Grok / Gemini / X / 文章里收集到的消息要点..."
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-600 focus:outline-none"
+                  placeholder="粘贴你收集到的消息要点..."
+                  className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none"
                 />
                 <div className="flex justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => setShowManualAdd(false)}
-                    className="rounded-lg px-3 py-1.5 text-xs text-zinc-400 hover:text-zinc-200"
+                    className="rounded-lg px-3 py-1.5 text-xs text-zinc-500 hover:text-zinc-900"
                   >
                     取消
                   </button>
                   <button
                     type="button"
                     onClick={handleAddManual}
-                    className="rounded-lg bg-zinc-100 px-3.5 py-1.5 text-xs font-medium text-zinc-950 hover:bg-white"
+                    className="rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-zinc-800"
                   >
                     加入情报库
                   </button>
@@ -533,25 +580,58 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
               </div>
             )}
 
-            {/* Intel results list */}
+            {genError && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-800">
+                {genError}
+              </div>
+            )}
+
             {(project.intelItems ?? []).length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-zinc-800 py-12 text-center text-xs text-zinc-500">
-                点击上方「一键大范围收集消息」，从多源社区拉取与该主题相关的最新讨论与项目
+              <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-zinc-200 bg-zinc-50/40 py-10 text-center">
+                <p className="text-xs text-zinc-500">
+                  点击上方「一键大范围收集消息」拉取多源资讯，或直接交给 AI 生成初稿
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void handleGenerateFullArticle()}
+                  disabled={generating}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-medium text-white transition hover:bg-indigo-500 disabled:opacity-60"
+                >
+                  {generating ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5" />
+                  )}
+                  {generating
+                    ? "AI 正在撰写全文..."
+                    : isApiReady
+                    ? `直接用 ${currentProvider.shortName} AI 生成全文`
+                    : "进入 AI 写稿台"}
+                </button>
               </div>
             ) : (
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between text-xs text-zinc-500">
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500">
                   <span>
                     已勾选 {selectedIntelCount} / {project.intelItems.length}{" "}
-                    条情报带入写稿
+                    条情报
                   </span>
                   <button
                     type="button"
-                    onClick={commitIntelAndStartDraft}
-                    className="inline-flex items-center gap-1 rounded-lg bg-zinc-100 px-3.5 py-1.5 text-xs font-medium text-zinc-950 transition hover:bg-white"
+                    onClick={() => void handleGenerateFullArticle()}
+                    disabled={generating}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-medium text-white transition hover:bg-indigo-500 disabled:opacity-60"
                   >
-                    带入情报，开始写稿
-                    <ArrowRight className="h-3.5 w-3.5" />
+                    {generating ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5" />
+                    )}
+                    {generating
+                      ? "AI 正在根据情报写稿..."
+                      : isApiReady
+                      ? `带入情报，用 ${currentProvider.shortName} AI 自动生成全文`
+                      : "带入情报，进入 AI 写稿"}
                   </button>
                 </div>
 
@@ -560,8 +640,8 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
                     key={item.id}
                     className={`flex items-start gap-3 rounded-xl border p-3.5 transition ${
                       item.selected
-                        ? "border-zinc-700/80 bg-zinc-900/50"
-                        : "border-zinc-900 bg-zinc-950/40 opacity-55"
+                        ? "border-zinc-200 bg-white"
+                        : "border-zinc-100 bg-zinc-50/50 opacity-55"
                     }`}
                   >
                     <input
@@ -569,15 +649,15 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
                       checked={item.selected}
                       onChange={() => toggleIntelItem(item.id)}
                       aria-label={`选择情报 ${item.title}`}
-                      className="mt-1 h-3.5 w-3.5 accent-indigo-500"
+                      className="mt-1 h-3.5 w-3.5 accent-indigo-600"
                     />
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-zinc-300">
+                        <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-700">
                           {item.source}
                         </span>
                         {item.meta && (
-                          <span className="text-[11px] text-zinc-500">
+                          <span className="text-[11px] text-zinc-400">
                             {item.meta}
                           </span>
                         )}
@@ -586,17 +666,17 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
                             href={item.url}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex items-center gap-0.5 text-[11px] text-indigo-400 hover:underline"
+                            className="inline-flex items-center gap-0.5 text-[11px] text-indigo-600 hover:underline"
                           >
                             原文
                             <ExternalLink className="h-2.5 w-2.5" />
                           </a>
                         )}
                       </div>
-                      <div className="text-sm font-medium text-zinc-100">
+                      <div className="text-sm font-medium text-zinc-900">
                         {item.title}
                       </div>
-                      <p className="text-xs leading-relaxed text-zinc-400">
+                      <p className="text-xs leading-relaxed text-zinc-500">
                         {item.snippet}
                       </p>
                     </div>
