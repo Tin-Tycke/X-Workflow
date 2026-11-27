@@ -3,19 +3,17 @@
 import { useState } from "react";
 import { Check, Copy, FileDown } from "lucide-react";
 import { exportToDocxBlob, exportToMarkdown } from "@/lib/exporter";
-import { getContentModeMeta } from "@/lib/templates";
 import { useSettingsStore } from "@/store/useSettingsStore";
 import { useWorkflowStore } from "@/store/useWorkflowStore";
 
 export function StepExport() {
   const project = useWorkflowStore((s) => s.project);
-  const { author, collabMode, activeProvider, providers } = useSettingsStore();
+  const { author } = useSettingsStore();
 
   const [copied, setCopied] = useState(false);
   const [exporting, setExporting] = useState(false);
 
   const markdown = exportToMarkdown(project, author.handle);
-  const modeMeta = getContentModeMeta(project.mode);
   const wordCount =
     project.activeTitle.length +
     project.intro.length +
@@ -56,63 +54,49 @@ export function StepExport() {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Summary & Export actions */}
-      <section className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-5">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h2 className="text-base font-semibold text-zinc-100">
-              导出完整 Word（.docx）与 X 发布稿
-            </h2>
-            <p className="mt-1 text-xs text-zinc-400">
-              模式：{modeMeta.name} · 共 {project.sections.length} 个章节 · 约{" "}
-              {wordCount} 字 · AI 配置：
-              {collabMode === "api" ? "API" : "网页版"} /{" "}
-              {providers[activeProvider].shortName}
-            </p>
-          </div>
+    <div className="space-y-8">
+      <section className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="text-sm font-medium text-zinc-200">导出发布稿</h2>
+          <p className="mt-1 text-xs text-zinc-500">
+            {project.sections.length} 个章节 · 约 {wordCount} 字
+          </p>
+        </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={handleCopyMarkdown}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:border-zinc-500 hover:text-white"
-            >
-              {copied ? (
-                <>
-                  <Check className="h-3.5 w-3.5 text-emerald-400" />
-                  已复制 Markdown
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3.5 w-3.5" />
-                  一键复制 Markdown
-                </>
-              )}
-            </button>
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handleCopyMarkdown}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 px-3.5 py-2 text-xs text-zinc-300 transition hover:border-zinc-700 hover:bg-zinc-900"
+          >
+            {copied ? (
+              <>
+                <Check className="h-3.5 w-3.5 text-emerald-400" />
+                已复制
+              </>
+            ) : (
+              <>
+                <Copy className="h-3.5 w-3.5" />
+                复制 Markdown
+              </>
+            )}
+          </button>
 
-            <button
-              type="button"
-              onClick={handleExportDocx}
-              disabled={exporting}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white transition hover:bg-indigo-500 disabled:opacity-60"
-            >
-              <FileDown className="h-3.5 w-3.5" />
-              {exporting ? "正在生成 .docx..." : "一键导出 .docx"}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={handleExportDocx}
+            disabled={exporting}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 px-4 py-2 text-xs font-medium text-zinc-950 transition hover:bg-white disabled:opacity-60"
+          >
+            <FileDown className="h-3.5 w-3.5" />
+            {exporting ? "生成中..." : "导出 .docx"}
+          </button>
         </div>
       </section>
 
-      {/* Markdown Preview */}
-      <section className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-5">
-        <h3 className="mb-3 text-sm font-semibold text-zinc-200">
-          发布稿预览（Markdown / 纯文本）
-        </h3>
-        <pre className="max-h-[420px] overflow-auto whitespace-pre-wrap rounded-xl border border-zinc-800 bg-zinc-950 p-4 font-mono text-xs leading-relaxed text-zinc-300">
-          {markdown}
-        </pre>
-      </section>
+      <pre className="max-h-[460px] overflow-auto whitespace-pre-wrap rounded-xl border border-zinc-800/70 bg-zinc-900/30 p-6 font-mono text-xs leading-relaxed text-zinc-300">
+        {markdown}
+      </pre>
     </div>
   );
 }

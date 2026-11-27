@@ -28,7 +28,7 @@ export function WorkflowApp() {
     <div className="flex min-h-screen flex-col bg-zinc-950 text-zinc-100">
       <TopBar onOpenSettings={() => setSettingsOpen(true)} />
 
-      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6 sm:px-6">
+      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-10 px-6 py-10">
         <StepIndicator currentStep={currentStep} onStepChange={setStep} />
 
         <div className="flex-1">
@@ -40,27 +40,22 @@ export function WorkflowApp() {
           {currentStep === 4 && <StepExport />}
         </div>
 
-        {/* Step Navigation Footer */}
-        <footer className="flex items-center justify-between border-t border-zinc-800/80 pt-4">
+        <footer className="flex items-center justify-between border-t border-zinc-900 pt-6">
           <button
             type="button"
             onClick={goPrev}
             disabled={currentStep === 1}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:border-zinc-700 disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-100 disabled:pointer-events-none disabled:opacity-30"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             上一步
           </button>
 
-          <span className="text-xs text-zinc-500">
-            当前进度：Step {currentStep} / 4
-          </span>
-
           <button
             type="button"
             onClick={goNext}
             disabled={currentStep === 4}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 px-4 py-2 text-xs font-medium text-zinc-950 transition hover:bg-white disabled:pointer-events-none disabled:opacity-30"
           >
             下一步
             <ArrowRight className="h-3.5 w-3.5" />
