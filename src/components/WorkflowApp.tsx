@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
+import { LiveChecksModal } from "@/components/LiveChecksModal";
 import { SettingsModal } from "@/components/SettingsModal";
 import { StepIndicator } from "@/components/StepIndicator";
 import { TopBar } from "@/components/TopBar";
@@ -15,6 +16,7 @@ import type { WorkflowStep } from "@/types/workflow";
 export function WorkflowApp() {
   const { currentStep, setStep } = useWorkflowStore();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [liveChecksOpen, setLiveChecksOpen] = useState(false);
 
   const goPrev = () => {
     if (currentStep > 1) setStep((currentStep - 1) as WorkflowStep);
@@ -26,7 +28,10 @@ export function WorkflowApp() {
 
   return (
     <div className="flex min-h-screen flex-col bg-white text-zinc-900">
-      <TopBar onOpenSettings={() => setSettingsOpen(true)} />
+      <TopBar
+        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenLiveChecks={() => setLiveChecksOpen(true)}
+      />
 
       <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-10 px-6 py-10">
         <StepIndicator currentStep={currentStep} onStepChange={setStep} />
@@ -38,7 +43,9 @@ export function WorkflowApp() {
           {currentStep === 2 && (
             <StepDraft onOpenSettings={() => setSettingsOpen(true)} />
           )}
-          {currentStep === 3 && <StepVisual />}
+          {currentStep === 3 && (
+            <StepVisual onOpenSettings={() => setSettingsOpen(true)} />
+          )}
           {currentStep === 4 && <StepExport />}
         </div>
 
@@ -68,6 +75,10 @@ export function WorkflowApp() {
       <SettingsModal
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
+      />
+      <LiveChecksModal
+        open={liveChecksOpen}
+        onClose={() => setLiveChecksOpen(false)}
       />
     </div>
   );

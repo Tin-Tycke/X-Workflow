@@ -1,20 +1,24 @@
 "use client";
 
-import { RotateCcw, Settings } from "lucide-react";
+import { Activity, RotateCcw, Settings } from "lucide-react";
 import { validateProviderConfig } from "@/lib/providers";
 import { useSettingsStore } from "@/store/useSettingsStore";
+import { useWatchlistStore } from "@/store/useWatchlistStore";
 import { useWorkflowStore } from "@/store/useWorkflowStore";
 
 interface TopBarProps {
   onOpenSettings: () => void;
+  onOpenLiveChecks: () => void;
 }
 
-export function TopBar({ onOpenSettings }: TopBarProps) {
+export function TopBar({ onOpenSettings, onOpenLiveChecks }: TopBarProps) {
   const { collabMode, activeProvider, providers } = useSettingsStore();
   const resetToSample = useWorkflowStore((s) => s.resetToSample);
+  const watchItems = useWatchlistStore((s) => s.items);
 
   const currentProvider = providers[activeProvider];
   const isApiReady = validateProviderConfig(currentProvider).valid;
+  const hasWatchChanges = watchItems.some((i) => i.state === "changed");
 
   return (
     <header className="sticky top-0 z-30 border-b border-zinc-200/80 bg-white/85 backdrop-blur-md">
@@ -27,6 +31,18 @@ export function TopBar({ onOpenSettings }: TopBarProps) {
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenLiveChecks}
+            className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:border-zinc-300 hover:bg-zinc-50"
+          >
+            <Activity className="h-3.5 w-3.5 text-emerald-600" />
+            <span>页面巡检</span>
+            {hasWatchChanges && (
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+            )}
+          </button>
+
           <button
             type="button"
             onClick={resetToSample}

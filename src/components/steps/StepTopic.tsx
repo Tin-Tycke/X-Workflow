@@ -65,6 +65,8 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
   const [searching, setSearching] = useState(false);
   const [customAngle, setCustomAngle] = useState("");
   const [collecting, setCollecting] = useState(false);
+  const [grokSearching, setGrokSearching] = useState(false);
+  const [grokNotice, setGrokNotice] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
@@ -143,6 +145,52 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
       }
     } finally {
       setCollecting(false);
+    }
+  };
+
+  const handleGrokXSearch = async () => {
+    setGrokSearching(true);
+    setGrokNotice(null);
+    const grokCfg = providers.grok;
+    const query =
+      project.searchQuery.trim() ||
+      project.selectedHotTopic?.title ||
+      project.activeTitle ||
+      project.topicKeyword;
+    try {
+      const res = await fetch("/api/tools/grok-x-search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          query,
+          apiKey: grokCfg.apiKey,
+          baseUrl: grokCfg.baseUrl,
+          model: grokCfg.model,
+        }),
+      });
+      const data = (await res.json()) as {
+        mode?: string;
+        items?: IntelItem[];
+        prompt?: string;
+        error?: string;
+      };
+      if (data.mode === "api" && data.items && data.items.length > 0) {
+        setIntelItems([...data.items, ...(project.intelItems ?? [])]);
+        setGrokNotice(`Grok X 扒料完成 已新增 ${data.items.length} 条 X 实时线索`);
+      } else if (data.prompt) {
+        try {
+          await navigator.clipboard.writeText(data.prompt);
+          setGrokNotice(
+            "未配置 Grok API Key 已自动复制 X 扒料指令 粘贴到 grok.com 即可 扒完点「手动补充」贴回"
+          );
+        } catch {
+          setGrokNotice("未配置 Grok API Key 请在右上角设置填写 Grok Key 或去 grok.com 检索");
+        }
+      } else if (data.error) {
+        setGrokNotice(data.error);
+      }
+    } finally {
+      setGrokSearching(false);
     }
   };
 
@@ -595,6 +643,20 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
 
                 <button
                   type="button"
+                  onClick={() => void handleGrokXSearch()}
+                  disabled={grokSearching}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-60"
+                >
+                  {grokSearching ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Search className="h-3.5 w-3.5" />
+                  )}
+                  Grok X 扒料
+                </button>
+
+                <button
+                  type="button"
                   onClick={handleCopyIntelPrompt}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs text-zinc-700 transition hover:bg-zinc-50"
                 >
@@ -663,6 +725,21 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
                     加入情报库
                   </button>
                 </div>
+              </div>
+            )}
+
+            {grokNotice && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-2.5 text-xs text-indigo-900">
+                <span>{grokNotice}</span>
+                <a
+                  href="https://grok.com"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 font-medium text-indigo-700 underline"
+                >
+                  打开 grok.com
+                  <ExternalLink className="h-3 w-3" />
+                </a>
               </div>
             )}
 

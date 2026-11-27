@@ -34,6 +34,7 @@ describe("WorkflowApp curated sources funnel and voice-enforced AI writer", () =
     // Pick format -> Stage 1D: Research
     fireEvent.click(screen.getByText("行业新闻长贴"));
     expect(screen.getByText("大范围收集消息")).toBeInTheDocument();
+    expect(screen.getByText("Grok X 扒料")).toBeInTheDocument();
 
     // Go to Step 2 AI writer
     fireEvent.click(screen.getByText("进入 AI 写稿台"));
@@ -73,13 +74,28 @@ describe("WorkflowApp curated sources funnel and voice-enforced AI writer", () =
     );
   });
 
-  it("navigates across steps and opens settings modal", () => {
+  it("navigates across steps, opens live page checks, and shows Muse + pre-flight checks", () => {
     render(<WorkflowApp />);
 
+    // Open Live Page Checks modal
+    fireEvent.click(screen.getByText("页面巡检"));
+    expect(
+      screen.getByRole("dialog", { name: "页面巡检 live_page_checks" })
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("关闭页面巡检"));
+
+    // Step 3: Visual + Muse useapi.net
     fireEvent.click(screen.getByText("视觉"));
     expect(screen.getByText("5:2 主题封面（1500 × 600）")).toBeInTheDocument();
+    expect(
+      screen.getByText("Muse 出图出视频（muse-video / useapi.net）")
+    ).toBeInTheDocument();
 
+    // Step 4: social_publishing pre-flight checks + export
     fireEvent.click(screen.getByText("导出"));
+    expect(
+      screen.getByText("发稿前核查（social_publishing）")
+    ).toBeInTheDocument();
     expect(screen.getByText("导出 .docx")).toBeInTheDocument();
 
     fireEvent.click(screen.getByText(/Google 网页版/));

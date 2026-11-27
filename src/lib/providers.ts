@@ -37,15 +37,16 @@ export function createDefaultProviders(): Record<AIProviderId, ProviderConfig> {
     },
     muse: {
       id: "muse",
-      name: "Muse",
+      name: "Muse (useapi.net 中转)",
       shortName: "Muse",
-      description: "支持自定义 OpenAI 兼容网关或网页版 Prompt 协同创作",
+      description:
+        "填入 useapi.net 的 USEAPI_TOKEN 即可调 Muse 网页版出图出视频（useapi 需 $15/月，建议仅绑小号）",
       protocol: "openai-compatible",
       apiKey: "",
-      baseUrl: "https://api.muse.ai/v1",
-      model: "muse-pro",
-      suggestedModels: ["muse-pro", "muse-fast", "muse-writer"],
-      webUrl: "https://muse.ai",
+      baseUrl: "https://api.useapi.net/v1/muse",
+      model: "muse-video",
+      suggestedModels: ["muse-video", "muse-image", "muse-pro"],
+      webUrl: "https://useapi.net",
       enabled: true,
     },
     grok: {

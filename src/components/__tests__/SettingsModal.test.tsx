@@ -30,7 +30,7 @@ describe("SettingsModal", () => {
     const keyInput = screen.getByLabelText("API Key");
     fireEvent.change(keyInput, { target: { value: "muse-secret-key-9999" } });
     fireEvent.click(screen.getByText("校验当前配置"));
-    expect(screen.getByText(/Muse 配置有效/)).toBeInTheDocument();
+    expect(screen.getByText(/Muse.*配置有效/)).toBeInTheDocument();
   });
 
   it("switches to author profile tab and updates handle", () => {
