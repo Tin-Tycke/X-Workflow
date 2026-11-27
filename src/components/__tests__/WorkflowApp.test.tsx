@@ -84,12 +84,9 @@ describe("WorkflowApp curated sources funnel and voice-enforced AI writer", () =
     ).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText("关闭页面巡检"));
 
-    // Step 3: Visual + Muse useapi.net
+    // Step 3: Visual
     fireEvent.click(screen.getByText("视觉"));
     expect(screen.getByText("5:2 主题封面（1500 × 600）")).toBeInTheDocument();
-    expect(
-      screen.getByText("Muse 出图出视频（muse-video / useapi.net）")
-    ).toBeInTheDocument();
 
     // Step 4: social_publishing pre-flight checks + export
     fireEvent.click(screen.getByText("导出"));
