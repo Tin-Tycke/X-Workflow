@@ -181,11 +181,18 @@ export const useWorkflowStore = create<WorkflowState>()(
       commitIntelAndStartDraft: () =>
         set((state) => {
           const compiled = compileIntelToReference(state.project.intelItems);
+          const links = (state.project.intelItems ?? [])
+            .filter((i) => i.selected && i.url)
+            .map((i) => i.url as string);
           return {
             currentStep: 2,
             project: {
               ...state.project,
               referenceInput: compiled || state.project.referenceInput,
+              firstReplyLinks:
+                links.length > 0
+                  ? Array.from(new Set(links))
+                  : state.project.firstReplyLinks ?? [],
               updatedAt: nowIso(),
             },
           };
@@ -194,6 +201,12 @@ export const useWorkflowStore = create<WorkflowState>()(
       applyGeneratedDraft: (payload) =>
         set((state) => {
           const compiled = compileIntelToReference(state.project.intelItems);
+          const intelLinks = (state.project.intelItems ?? [])
+            .filter((i) => i.selected && i.url)
+            .map((i) => i.url as string);
+          const mergedLinks = Array.from(
+            new Set([...(payload.firstReplyLinks ?? []), ...intelLinks])
+          );
           return {
             currentStep: 2,
             project: {
@@ -209,6 +222,7 @@ export const useWorkflowStore = create<WorkflowState>()(
                 imageCaption: s.imageCaption,
               })),
               cta: payload.cta,
+              firstReplyLinks: mergedLinks,
               cover: {
                 ...state.project.cover,
                 title: payload.coverTitle || payload.activeTitle,
@@ -364,6 +378,7 @@ export const useWorkflowStore = create<WorkflowState>()(
               content: "",
             })),
             cta: "",
+            firstReplyLinks: [],
             cover: {
               title: "",
               subtitle: "",

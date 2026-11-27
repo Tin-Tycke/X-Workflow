@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { createDefaultProviders } from "@/lib/providers";
+import { DEFAULT_VOICE_RULES } from "@/lib/styleRules";
 import type {
   AICollabMode,
   AIProviderId,
@@ -28,9 +29,10 @@ export interface SettingsState {
 
 export const DEFAULT_AUTHOR: AuthorProfile = {
   handle: "@Tynric_carter",
-  displayName: "X 科技测评博主",
-  persona: "务实、直接、注重实操演示的 AI 与效率工具创作者",
-  styleReference: "短句为主、多用结构化小标题与实操截图，避免空泛套话",
+  displayName: "X 科技博主",
+  persona: "第一人称视角 只写核实过的内容 干练直接不废话",
+  styleReference: "说人话 短句 有鲜明判断和争论点 不用间隔号 不写铺垫和互动式结尾",
+  voiceRules: DEFAULT_VOICE_RULES,
   defaultLanguage: "zh-CN",
 };
 

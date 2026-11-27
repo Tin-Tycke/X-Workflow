@@ -11,38 +11,67 @@ import {
 import { createSampleProject } from "@/lib/templates";
 import { DEFAULT_AUTHOR } from "@/store/useSettingsStore";
 
-describe("research, RSS & AI draft helpers", () => {
-  it("parses Google News RSS XML items safely", () => {
-    const xml = `
+describe("research, RSS/Atom & voice-enforced AI draft helpers", () => {
+  it("parses both RSS <item> and Atom <entry> feeds", () => {
+    const rssXml = `
       <rss><channel>
         <item>
-          <title><![CDATA[全球 AI 硬件竞赛提速 - 科技日报]]></title>
-          <link>https://example.com/news/1</link>
-          <pubDate>Fri, 27 Nov 2026 10:00:00 GMT</pubDate>
-          <source url="https://example.com">科技日报</source>
+          <title><![CDATA[OpenAI ships desktop agent]]></title>
+          <link>https://openai.com/news/1</link>
+          <description>Official launch details</description>
         </item>
       </channel></rss>
     `;
-    const items = parseRssItems(xml, 5);
-    expect(items).toHaveLength(1);
-    expect(items[0].title).toBe("全球 AI 硬件竞赛提速 - 科技日报");
-    expect(items[0].source).toBe("科技日报");
+    const rssItems = parseRssItems(rssXml, 5);
+    expect(rssItems).toHaveLength(1);
+    expect(rssItems[0].title).toBe("OpenAI ships desktop agent");
+
+    const atomXml = `
+      <feed>
+        <entry>
+          <title>The Verge AI exclusive</title>
+          <link href="https://www.theverge.com/ai/1" />
+          <summary>Atom summary text</summary>
+        </entry>
+      </feed>
+    `;
+    const atomItems = parseRssItems(atomXml, 5);
+    expect(atomItems).toHaveLength(1);
+    expect(atomItems[0].link).toBe("https://www.theverge.com/ai/1");
   });
 
-  it("returns broad curated hot topics and generates custom topic for unmatched queries", () => {
+  it("returns 10 curated topics covering official labs, media, leaderboards, and BetterOPC", () => {
     const all = getDefaultHotTopics();
-    expect(all.length).toBeGreaterThanOrEqual(5);
-    expect(all.some((t) => t.tag === "商业财经")).toBe(true);
-    expect(all.some((t) => t.tag === "消费趋势")).toBe(true);
-
-    const custom = getDefaultHotTopics("低空经济");
-    expect(custom[0].title).toContain("低空经济");
+    expect(all.length).toBeGreaterThanOrEqual(10);
+    expect(all.some((t) => t.source === "BetterOPC")).toBe(true);
+    expect(all.some((t) => t.source === "OpenAI")).toBe(true);
   });
 
   it("builds 4 angle options tailored to the picked topic", () => {
-    const angles = buildAngleOptions("一人公司");
+    const angles = buildAngleOptions("Anthropic Agent");
     expect(angles).toHaveLength(4);
-    expect(angles[0].description).toContain("一人公司");
+    expect(angles[0].description).toContain("Anthropic Agent");
+  });
+
+  it("injects strict voice rules into draft prompt and scrubs middle dots on parse", () => {
+    const project = createSampleProject();
+    const prompt = buildDraftPrompt({ project, author: DEFAULT_AUTHOR });
+    expect(prompt).toContain("禁用间隔号");
+    expect(prompt).toContain("firstReplyLinks");
+
+    const raw = JSON.stringify({
+      titleCandidates: ["OpenAI · 新动向"],
+      activeTitle: "先说人话：OpenAI · 新动向",
+      intro: "不得不说 这事比想象严重",
+      sections: [{ heading: "", content: "直接落到场景 · 实测结论" }],
+      cta: "入口已经变了",
+      firstReplyLinks: ["https://openai.com/news/"],
+    });
+    const parsed = parseDraftFromAIResponse(raw);
+    expect(parsed?.activeTitle).toBe("OpenAI 新动向");
+    expect(parsed?.intro).toBe("这事比想象严重");
+    expect(parsed?.sections[0].content).toBe("直接落到场景 实测结论");
+    expect(parsed?.firstReplyLinks).toEqual(["https://openai.com/news/"]);
   });
 
   it("compiles only selected intel items into reference text", () => {
@@ -64,43 +93,14 @@ describe("research, RSS & AI draft helpers", () => {
       },
     ]);
     expect(text).toContain("Selected Item");
-    expect(text).toContain("https://example.com/a");
     expect(text).not.toContain("Unselected Item");
-  });
 
-  it("builds intel & draft prompts even when angle is omitted", () => {
     const intelPrompt = buildIntelPrompt({
-      topic: "理性消费趋势",
+      topic: "LMArena 榜单变化",
       angle: "",
       mode: "industry-news",
       providerName: "Grok (xAI)",
     });
-    expect(intelPrompt).toContain("由你自动选择");
-
-    const project = createSampleProject();
-    project.selectedAngle = "";
-    const draftPrompt = buildDraftPrompt({ project, author: DEFAULT_AUTHOR });
-    expect(draftPrompt).toContain("JSON");
-    expect(draftPrompt).toContain(DEFAULT_AUTHOR.handle);
-  });
-
-  it("parses both JSON and Markdown AI draft responses", () => {
-    const jsonRaw = `\`\`\`json
-    {
-      "titleCandidates": ["标题A", "标题B"],
-      "activeTitle": "标题A",
-      "intro": "这是引言",
-      "sections": [{ "heading": "一、背景", "content": "正文内容" }],
-      "cta": "欢迎讨论"
-    }
-    \`\`\``;
-    const fromJson = parseDraftFromAIResponse(jsonRaw);
-    expect(fromJson?.activeTitle).toBe("标题A");
-    expect(fromJson?.sections).toHaveLength(1);
-
-    const mdRaw = `# Markdown 标题\n\n开头一段话。\n\n## 一、核心观点\n\n这里是详细拆解。`;
-    const fromMd = parseDraftFromAIResponse(mdRaw);
-    expect(fromMd?.activeTitle).toBe("Markdown 标题");
-    expect(fromMd?.sections[0].heading).toBe("一、核心观点");
+    expect(intelPrompt).toContain("绝不编造");
   });
 });

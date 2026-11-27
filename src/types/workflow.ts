@@ -33,6 +33,7 @@ export interface AuthorProfile {
   displayName: string;
   persona: string;
   styleReference: string;
+  voiceRules: string;
   defaultLanguage: "zh-CN" | "en";
 }
 
@@ -42,6 +43,7 @@ export interface HotTopic {
   summary: string;
   tag: string;
   source: string;
+  category?: "flash-media" | "official-labs" | "leaderboards" | "newsletters" | "chinese";
   url?: string;
   heat?: string;
 }
@@ -119,6 +121,7 @@ export interface ArticleProject {
   intro: string;
   sections: ArticleSection[];
   cta: string;
+  firstReplyLinks: string[];
   cover: CoverConfig;
   updatedAt: string;
 }

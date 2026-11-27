@@ -492,6 +492,24 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                 />
               </div>
 
+              <div>
+                <label
+                  htmlFor="author-voice-rules"
+                  className="mb-1.5 block text-xs font-medium text-zinc-700"
+                >
+                  我的口吻与写作铁律（AI 生成时强制注入）
+                </label>
+                <textarea
+                  id="author-voice-rules"
+                  rows={8}
+                  value={author.voiceRules ?? ""}
+                  onChange={(e) =>
+                    updateAuthor({ voiceRules: e.target.value })
+                  }
+                  className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 font-mono text-xs leading-relaxed text-zinc-900 focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+
               <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-zinc-200 bg-zinc-50/70 p-3.5">
                 <div>
                   <div className="text-sm font-medium text-zinc-900">

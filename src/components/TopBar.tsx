@@ -52,7 +52,7 @@ export function TopBar({ onOpenSettings }: TopBarProps) {
               }`}
             />
             <span>
-              {currentProvider.shortName} ·{" "}
+              {currentProvider.shortName}{" "}
               {collabMode === "api" ? "API" : "网页版"}
             </span>
             <Settings className="h-3.5 w-3.5 text-zinc-400" />

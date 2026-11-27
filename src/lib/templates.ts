@@ -125,7 +125,12 @@ export function createSampleProject(): ArticleProject {
           "全部确认后，点击导出即可生成包含主标题、5:2 封面、完整小标题正文与配图说明的 .docx Word 文档。",
       },
     ],
-    cta: "如果你也在持续输出 X 长文或 AI 工具测评，欢迎试试这套从找热点到出稿的流水线。",
+    cta: "工具只是壳子 真正拉开差距的是谁先把信源核查和写作流程跑顺",
+    firstReplyLinks: [
+      "https://openai.com/news/",
+      "https://artificialanalysis.ai/",
+      "https://betteropc.com",
+    ],
     cover: {
       title: "10 分钟搞定 X 测评长文",
       subtitle: "搜热点 → 定方向 → 大范围收集消息 → 导出 Word",

@@ -1,15 +1,26 @@
 import { NextResponse } from "next/server";
 import { parseDraftFromAIResponse } from "@/lib/research";
+import { DEFAULT_VOICE_RULES } from "@/lib/styleRules";
 import type { ProviderConfig } from "@/types/workflow";
 
 interface GenerateRequestBody {
   provider: Pick<ProviderConfig, "id" | "protocol" | "apiKey" | "baseUrl" | "model">;
   prompt: string;
+  voiceRules?: string;
 }
+
+const SYSTEM_BASE = `你正在代笔一位极其厌恶 AI 腔的中文 X 科技博主。
+核心红线：
+1. 说人话，句子短，干练直接，绝对禁止任何 AI 腔、铺垫表态（如「先说人话」「不得不说」「值得关注的是」）。
+2. 全文严禁使用间隔号「·」，分隔一律用空格。
+3. 第一人称视角，只写基于真实核实素材的内容，绝不编造体验和数字。
+4. 禁止整齐分点（一、二、三或 1. 2. 3. 排比），机制落到具体场景举例。
+5. 结尾用冷静判断收束，禁止「我打算……」和「评论区聊聊」「你怎么看」这类互动提问。`;
 
 async function callGemini(
   provider: GenerateRequestBody["provider"],
-  prompt: string
+  prompt: string,
+  systemInstruction: string
 ): Promise<string> {
   const base = provider.baseUrl.replace(/\/$/, "");
   const url = `${base}/models/${encodeURIComponent(
@@ -20,9 +31,10 @@ async function callGemini(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
+      systemInstruction: { parts: [{ text: systemInstruction }] },
       contents: [{ role: "user", parts: [{ text: prompt }] }],
       generationConfig: {
-        temperature: 0.7,
+        temperature: 0.65,
       },
     }),
     signal: AbortSignal.timeout(45000),
@@ -45,7 +57,8 @@ async function callGemini(
 
 async function callOpenAICompatible(
   provider: GenerateRequestBody["provider"],
-  prompt: string
+  prompt: string,
+  systemInstruction: string
 ): Promise<string> {
   const base = provider.baseUrl.replace(/\/$/, "");
   const url = `${base}/chat/completions`;
@@ -59,13 +72,10 @@ async function callOpenAICompatible(
     body: JSON.stringify({
       model: provider.model,
       messages: [
-        {
-          role: "system",
-          content: "你是专业中文 X 长文与深度内容创作者，擅长结构清晰、观点鲜明、可读性极高的文章写作。",
-        },
+        { role: "system", content: systemInstruction },
         { role: "user", content: prompt },
       ],
-      temperature: 0.7,
+      temperature: 0.65,
     }),
     signal: AbortSignal.timeout(45000),
   });
@@ -91,10 +101,18 @@ export async function POST(request: Request) {
       );
     }
 
+    const systemInstruction = `${SYSTEM_BASE}\n\n${
+      body.voiceRules?.trim() || DEFAULT_VOICE_RULES
+    }`;
+
     const rawText =
       body.provider.protocol === "gemini"
-        ? await callGemini(body.provider, body.prompt)
-        : await callOpenAICompatible(body.provider, body.prompt);
+        ? await callGemini(body.provider, body.prompt, systemInstruction)
+        : await callOpenAICompatible(
+            body.provider,
+            body.prompt,
+            systemInstruction
+          );
 
     const draft = parseDraftFromAIResponse(rawText);
     if (!draft) {
