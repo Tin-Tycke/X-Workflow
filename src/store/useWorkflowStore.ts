@@ -2,16 +2,19 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import {
   buildAngleOptions,
+  buildDefaultFormatSuggestions,
   compileIntelToReference,
   getDefaultHotTopics,
   type GeneratedDraftPayload,
 } from "@/lib/research";
 import { createSampleProject, getContentModeMeta } from "@/lib/templates";
 import type {
+  AngleOption,
   ArticleProject,
   ArticleSection,
   ContentMode,
   CoverConfig,
+  FormatSuggestion,
   HotTopic,
   IntelItem,
   TopicStage,
@@ -25,6 +28,13 @@ export interface WorkflowState {
   setTopicStage: (stage: TopicStage) => void;
   setSearchQuery: (query: string) => void;
   setHotTopics: (topics: HotTopic[]) => void;
+  updateHotTopicSummaries: (
+    summaries: Array<{ id: string; zhSummary: string; recommendScore: number }>
+  ) => void;
+  setAngleAndFormatSuggestions: (
+    angles: AngleOption[],
+    formats?: FormatSuggestion[]
+  ) => void;
   pickHotTopic: (topic: HotTopic) => void;
   pickAngle: (angle: string) => void;
   pickFormat: (mode: ContentMode) => void;
@@ -90,6 +100,43 @@ export const useWorkflowStore = create<WorkflowState>()(
           },
         })),
 
+      updateHotTopicSummaries: (summaries) =>
+        set((state) => {
+          const map = new Map(summaries.map((s) => [s.id, s]));
+          const updated = (state.project.hotTopics ?? [])
+            .map((t) => {
+              const hit = map.get(t.id);
+              if (!hit) return t;
+              return {
+                ...t,
+                zhSummary: hit.zhSummary || t.zhSummary,
+                recommendScore: hit.recommendScore || t.recommendScore,
+                heat: `推荐 ${hit.recommendScore || t.recommendScore}`,
+              };
+            })
+            .sort((a, b) => b.recommendScore - a.recommendScore);
+          return {
+            project: {
+              ...state.project,
+              hotTopics: updated,
+              updatedAt: nowIso(),
+            },
+          };
+        }),
+
+      setAngleAndFormatSuggestions: (angles, formats) =>
+        set((state) => ({
+          project: {
+            ...state.project,
+            angleOptions: angles.length > 0 ? angles : state.project.angleOptions,
+            formatSuggestions:
+              formats && formats.length > 0
+                ? formats
+                : state.project.formatSuggestions,
+            updatedAt: nowIso(),
+          },
+        })),
+
       pickHotTopic: (topic) =>
         set((state) => ({
           project: {
@@ -97,6 +144,7 @@ export const useWorkflowStore = create<WorkflowState>()(
             selectedHotTopic: topic,
             topicKeyword: topic.title,
             angleOptions: buildAngleOptions(topic.title),
+            formatSuggestions: buildDefaultFormatSuggestions(topic.title),
             topicStage: "angle",
             updatedAt: nowIso(),
           },
@@ -362,6 +410,7 @@ export const useWorkflowStore = create<WorkflowState>()(
             hotTopics: getDefaultHotTopics(),
             selectedHotTopic: null,
             angleOptions: [],
+            formatSuggestions: buildDefaultFormatSuggestions(""),
             selectedAngle: "",
             intelItems: [],
             topicKeyword: "",
@@ -383,7 +432,9 @@ export const useWorkflowStore = create<WorkflowState>()(
               title: "",
               subtitle: "",
               badge: "X-WORKFLOW",
-              theme: "obsidian",
+              theme: "minimal-light",
+              layout: "left-editorial",
+              font: "sans",
             },
             updatedAt: nowIso(),
           },

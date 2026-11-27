@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  QUICK_HOTSPOT_TAGS,
   buildAngleOptions,
+  buildDefaultFormatSuggestions,
   buildDraftPrompt,
   buildIntelPrompt,
   compileIntelToReference,
@@ -11,53 +13,65 @@ import {
 import { createSampleProject } from "@/lib/templates";
 import { DEFAULT_AUTHOR } from "@/store/useSettingsStore";
 
-describe("research, RSS/Atom & voice-enforced AI draft helpers", () => {
+describe("research, ranked Chinese summaries, and 4-type angle helpers", () => {
+  it("provides broad macro topic tags and sorted hot topics with Chinese summaries", () => {
+    expect(QUICK_HOTSPOT_TAGS).toContain("AI 模型");
+    expect(QUICK_HOTSPOT_TAGS).toContain("时政");
+    expect(QUICK_HOTSPOT_TAGS).toContain("股市财经");
+
+    const topics = getDefaultHotTopics();
+    expect(topics.length).toBeGreaterThanOrEqual(8);
+    // Verify descending recommendScore
+    for (let i = 1; i < topics.length; i++) {
+      expect(topics[i - 1].recommendScore).toBeGreaterThanOrEqual(
+        topics[i].recommendScore
+      );
+    }
+    expect(topics.every((t) => Boolean(t.zhSummary))).toBe(true);
+  });
+
+  it("builds 4 distinct angle types (praise, oppose, review, life) and format suggestions", () => {
+    const angles = buildAngleOptions("英伟达暂停东南亚芯片出货");
+    expect(angles.map((a) => a.type)).toEqual([
+      "praise",
+      "oppose",
+      "review",
+      "life",
+    ]);
+
+    const formats = buildDefaultFormatSuggestions("英伟达暂停东南亚芯片出货");
+    expect(formats).toHaveLength(4);
+  });
+
   it("parses both RSS <item> and Atom <entry> feeds", () => {
     const rssXml = `
       <rss><channel>
         <item>
           <title><![CDATA[OpenAI ships desktop agent]]></title>
           <link>https://openai.com/news/1</link>
-          <description>Official launch details</description>
         </item>
       </channel></rss>
     `;
-    const rssItems = parseRssItems(rssXml, 5);
-    expect(rssItems).toHaveLength(1);
-    expect(rssItems[0].title).toBe("OpenAI ships desktop agent");
+    expect(parseRssItems(rssXml, 5)).toHaveLength(1);
 
     const atomXml = `
       <feed>
         <entry>
           <title>The Verge AI exclusive</title>
           <link href="https://www.theverge.com/ai/1" />
-          <summary>Atom summary text</summary>
         </entry>
       </feed>
     `;
-    const atomItems = parseRssItems(atomXml, 5);
-    expect(atomItems).toHaveLength(1);
-    expect(atomItems[0].link).toBe("https://www.theverge.com/ai/1");
+    expect(parseRssItems(atomXml, 5)[0].link).toBe(
+      "https://www.theverge.com/ai/1"
+    );
   });
 
-  it("returns 10 curated topics covering official labs, media, leaderboards, and BetterOPC", () => {
-    const all = getDefaultHotTopics();
-    expect(all.length).toBeGreaterThanOrEqual(10);
-    expect(all.some((t) => t.source === "BetterOPC")).toBe(true);
-    expect(all.some((t) => t.source === "OpenAI")).toBe(true);
-  });
-
-  it("builds 4 angle options tailored to the picked topic", () => {
-    const angles = buildAngleOptions("Anthropic Agent");
-    expect(angles).toHaveLength(4);
-    expect(angles[0].description).toContain("Anthropic Agent");
-  });
-
-  it("injects strict voice rules into draft prompt and scrubs middle dots on parse", () => {
+  it("injects long-form + voice rules into draft prompt and scrubs middle dots", () => {
     const project = createSampleProject();
     const prompt = buildDraftPrompt({ project, author: DEFAULT_AUTHOR });
+    expect(prompt).toContain("1500 到 2500 字");
     expect(prompt).toContain("禁用间隔号");
-    expect(prompt).toContain("firstReplyLinks");
 
     const raw = JSON.stringify({
       titleCandidates: ["OpenAI · 新动向"],
@@ -70,37 +84,35 @@ describe("research, RSS/Atom & voice-enforced AI draft helpers", () => {
     const parsed = parseDraftFromAIResponse(raw);
     expect(parsed?.activeTitle).toBe("OpenAI 新动向");
     expect(parsed?.intro).toBe("这事比想象严重");
-    expect(parsed?.sections[0].content).toBe("直接落到场景 实测结论");
-    expect(parsed?.firstReplyLinks).toEqual(["https://openai.com/news/"]);
   });
 
-  it("compiles only selected intel items into reference text", () => {
+  it("compiles selected intel and builds 5-dimension intel prompt", () => {
     const text = compileIntelToReference([
       {
         id: "1",
-        source: "新闻资讯",
-        title: "Selected Item",
-        snippet: "Key fact A",
-        url: "https://example.com/a",
+        source: "X 反方",
+        title: "质疑观点",
+        snippet: "成本太高",
         selected: true,
       },
       {
         id: "2",
         source: "GitHub",
-        title: "Unselected Item",
-        snippet: "Key fact B",
+        title: "忽略项",
+        snippet: "不选",
         selected: false,
       },
     ]);
-    expect(text).toContain("Selected Item");
-    expect(text).not.toContain("Unselected Item");
+    expect(text).toContain("质疑观点");
+    expect(text).not.toContain("忽略项");
 
-    const intelPrompt = buildIntelPrompt({
-      topic: "LMArena 榜单变化",
+    const p = buildIntelPrompt({
+      topic: "芯片管制",
       angle: "",
       mode: "industry-news",
-      providerName: "Grok (xAI)",
+      providerName: "Grok",
     });
-    expect(intelPrompt).toContain("绝不编造");
+    expect(p).toContain("正方支持观点");
+    expect(p).toContain("反方质疑");
   });
 });

@@ -1,0 +1,77 @@
+import { mkdir, writeFile } from "fs/promises";
+import path from "path";
+import { NextResponse } from "next/server";
+
+interface ExportAssetsBody {
+  title: string;
+  bodyText: string;
+  firstReplyLinks: string[];
+  coverDataUrl?: string;
+  sectionImages: Array<{ index: number; heading: string; dataUrl: string }>;
+}
+
+function decodeBase64Image(dataUrl: string): Buffer | null {
+  const match = dataUrl.match(/^data:image\/(png|jpeg|jpg|webp);base64,(.+)$/);
+  if (!match) return null;
+  return Buffer.from(match[2], "base64");
+}
+
+export async function POST(request: Request) {
+  try {
+    const body = (await request.json()) as ExportAssetsBody;
+    const slugBase = (body.title || "x-article")
+      .replace(/[\\/:*?"<>|\s]+/g, "-")
+      .slice(0, 32);
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+    const dirName = `${stamp}-${slugBase || "article"}`;
+    const exportDir = path.join(process.cwd(), "exports", dirName);
+
+    await mkdir(exportDir, { recursive: true });
+
+    const savedFiles: string[] = [];
+
+    await writeFile(
+      path.join(exportDir, "00-article-body.txt"),
+      body.bodyText || "",
+      "utf-8"
+    );
+    savedFiles.push("00-article-body.txt");
+
+    if (body.firstReplyLinks?.length > 0) {
+      await writeFile(
+        path.join(exportDir, "00-first-reply-links.txt"),
+        body.firstReplyLinks.join("\n"),
+        "utf-8"
+      );
+      savedFiles.push("00-first-reply-links.txt");
+    }
+
+    if (body.coverDataUrl) {
+      const buf = decodeBase64Image(body.coverDataUrl);
+      if (buf) {
+        await writeFile(path.join(exportDir, "00-cover-5x2.png"), buf);
+        savedFiles.push("00-cover-5x2.png");
+      }
+    }
+
+    for (const img of body.sectionImages ?? []) {
+      const buf = decodeBase64Image(img.dataUrl);
+      if (!buf) continue;
+      const num = String(img.index + 1).padStart(2, "0");
+      const filename = `${num}-section-image.png`;
+      await writeFile(path.join(exportDir, filename), buf);
+      savedFiles.push(filename);
+    }
+
+    return NextResponse.json({
+      ok: true,
+      exportDir,
+      savedFiles,
+    });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "导出本地发布包失败" },
+      { status: 500 }
+    );
+  }
+}

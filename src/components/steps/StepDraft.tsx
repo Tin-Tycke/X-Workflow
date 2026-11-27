@@ -6,12 +6,16 @@ import {
   Check,
   ClipboardPaste,
   Copy,
+  Image as ImageIcon,
   Loader2,
+  MessageSquarePlus,
   Plus,
+  RefreshCw,
   Sparkles,
   Trash2,
   Wand2,
 } from "lucide-react";
+import { ScreenshotEditorModal } from "@/components/ScreenshotEditorModal";
 import { validateProviderConfig } from "@/lib/providers";
 import {
   buildDraftPrompt,
@@ -44,6 +48,12 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
     collabMode === "api" && validateProviderConfig(currentProvider).valid;
 
   const [generating, setGenerating] = useState(false);
+  const [sectionBusyId, setSectionBusyId] = useState<string | null>(null);
+  const [opinionSectionId, setOpinionSectionId] = useState<string | null>(null);
+  const [opinionDraft, setOpinionDraft] = useState("");
+  const [screenshotSectionId, setScreenshotSectionId] = useState<string | null>(
+    null
+  );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [copiedLinks, setCopiedLinks] = useState(false);
@@ -57,6 +67,11 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
     project.cta,
   ].join("\n");
   const voiceWarnings = checkVoiceViolations(combinedText);
+  const totalChars = combinedText.replace(/\s+/g, "").length;
+
+  const activeScreenshotSection = project.sections.find(
+    (s) => s.id === screenshotSectionId
+  );
 
   const handleSanitizeAll = () => {
     setActiveTitle(sanitizeVoiceText(project.activeTitle));
@@ -74,7 +89,7 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
     setErrorMsg(null);
     if (!isApiReady) {
       setErrorMsg(
-        `当前未配置 ${currentProvider.shortName} API Key，请点击右上角设置填写，或点右侧「复制给网页版 AI」生成后粘贴回填。`
+        `当前未配置 ${currentProvider.shortName} API Key，请点右上角设置填写，或点右侧「复制给网页版 AI」生成后粘贴回填。`
       );
       return;
     }
@@ -101,14 +116,79 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
         error?: string;
       };
       if (!res.ok || !data.draft) {
-        setErrorMsg(data.error || "AI 生成失败，请稍后重试");
+        setErrorMsg(data.error || "AI 生成失败 请稍后重试");
         return;
       }
       applyGeneratedDraft(data.draft);
     } catch {
-      setErrorMsg("网络请求失败，请检查网络或 API Base URL");
+      setErrorMsg("网络请求失败 请检查网络或 API Base URL");
     } finally {
       setGenerating(false);
+    }
+  };
+
+  const handleSectionAssist = async (
+    sectionId: string,
+    action: "continue" | "add-opinion" | "rewrite",
+    userOpinion?: string
+  ) => {
+    const sec = project.sections.find((s) => s.id === sectionId);
+    if (!sec) return;
+    setErrorMsg(null);
+    if (!isApiReady) {
+      setErrorMsg(
+        `段落${
+          action === "continue"
+            ? "续写"
+            : action === "add-opinion"
+            ? "加观点"
+            : "换一版"
+        }需要配置 API Key，请点右上角设置开启 API 模式。`
+      );
+      return;
+    }
+
+    setSectionBusyId(sectionId);
+    try {
+      const res = await fetch("/api/ai/ideate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          task: "section-assist",
+          action,
+          provider: {
+            id: currentProvider.id,
+            protocol: currentProvider.protocol,
+            apiKey: currentProvider.apiKey,
+            baseUrl: currentProvider.baseUrl,
+            model: currentProvider.model,
+          },
+          voiceRules: author.voiceRules,
+          articleTitle: project.activeTitle,
+          sectionHeading: sec.heading,
+          sectionContent: sec.content,
+          userOpinion,
+          referenceInput: project.referenceInput,
+        }),
+      });
+      const data = (await res.json()) as { content?: string; error?: string };
+      if (!res.ok || !data.content) {
+        setErrorMsg(data.error || "段落 AI 处理失败");
+        return;
+      }
+      if (action === "continue" && sec.content.trim()) {
+        updateSection(sectionId, {
+          content: `${sec.content.trim()}\n\n${data.content.trim()}`,
+        });
+      } else {
+        updateSection(sectionId, { content: data.content.trim() });
+      }
+      if (action === "add-opinion") {
+        setOpinionSectionId(null);
+        setOpinionDraft("");
+      }
+    } finally {
+      setSectionBusyId(null);
     }
   };
 
@@ -128,7 +208,7 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
     setErrorMsg(null);
     const parsed = parseDraftFromAIResponse(pasteText);
     if (!parsed) {
-      setErrorMsg("粘贴内容为空，请粘贴 AI 生成的 JSON 或 Markdown 文章。");
+      setErrorMsg("粘贴内容为空 请粘贴 AI 生成的 JSON 或 Markdown 文章");
       return;
     }
     applyGeneratedDraft(parsed);
@@ -155,10 +235,10 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="text-sm font-semibold text-zinc-900">
-              AI 全自动写稿台（已加载你的口吻铁律）
+              AI 深度长文写稿台（当前约 {totalChars} 字）
             </div>
             <p className="text-xs text-zinc-500">
-              禁止 AI 腔 禁用间隔号 第一人称直接下判断 链接自动收进首评
+              基于全面资料生成长文与多版标题 每段支持续写 加我的观点 换一版 截图脱敏
             </p>
           </div>
 
@@ -175,8 +255,8 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
                 <Sparkles className="h-3.5 w-3.5" />
               )}
               {generating
-                ? "AI 正在写稿..."
-                : `一键 AI 生成全文（${currentProvider.shortName}）`}
+                ? "AI 正在写长文..."
+                : `一键 AI 生成深度长文（${currentProvider.shortName}）`}
             </button>
 
             <button
@@ -224,7 +304,7 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
         {showPasteBox && (
           <div className="space-y-2.5 rounded-xl border border-zinc-200 bg-white p-3.5">
             <div className="text-xs text-zinc-500">
-              把 Grok / Gemini / ChatGPT / Muse 网页版生成的结果粘贴到这里，自动去间隔号并拆分全文：
+              把 Grok / Gemini / ChatGPT / Muse 网页版生成的结果粘贴到这里 自动去间隔号并拆分全文：
             </div>
             <textarea
               rows={5}
@@ -290,9 +370,9 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
         </details>
       )}
 
-      {/* Title */}
+      {/* Title & Candidates */}
       <section className="space-y-3">
-        <label className="block text-xs text-zinc-500">主标题</label>
+        <label className="block text-xs text-zinc-500">主标题（点击下方切换不同角度标题）</label>
         <input
           type="text"
           value={project.activeTitle}
@@ -314,7 +394,7 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
                     : "border-zinc-200 text-zinc-500 hover:border-zinc-300 hover:text-zinc-800"
                 }`}
               >
-                备选 {idx + 1}：{title}
+                标题 {idx + 1}：{title}
               </button>
             ))}
           </div>
@@ -324,7 +404,7 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
       {/* Intro */}
       <section className="space-y-2">
         <label htmlFor="article-intro" className="block text-xs text-zinc-500">
-          开头钩子（直接戳读者或下判断，不铺垫）
+          开头钩子（直接戳读者或下判断 不铺垫）
         </label>
         <textarea
           id="article-intro"
@@ -336,11 +416,11 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
         />
       </section>
 
-      {/* Sections */}
+      {/* Sections with Continue / Add Opinion / Rewrite / Screenshot Redaction */}
       <section className="space-y-6 border-t border-zinc-100 pt-8">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-medium text-zinc-800">
-            正文段落（{project.sections.length}）
+            正文大观点（{project.sections.length} 段）
           </h2>
           <button
             type="button"
@@ -348,61 +428,190 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
             className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-700 transition hover:bg-zinc-50"
           >
             <Plus className="h-3.5 w-3.5" />
-            添加段落
+            添加大观点
           </button>
         </div>
 
         <div className="space-y-8">
-          {project.sections.map((section, idx) => (
-            <div key={section.id} className="space-y-2.5">
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-xs text-zinc-400">
-                  0{idx + 1}
-                </span>
-                <input
-                  type="text"
-                  value={section.heading}
+          {project.sections.map((section, idx) => {
+            const isBusy = sectionBusyId === section.id;
+            const showOpinionInput = opinionSectionId === section.id;
+            return (
+              <div
+                key={section.id}
+                className="space-y-3 rounded-2xl border border-zinc-200/80 bg-white p-4"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-xs text-zinc-400">
+                    0{idx + 1}
+                  </span>
+                  <input
+                    type="text"
+                    value={section.heading}
+                    onChange={(e) =>
+                      updateSection(section.id, { heading: e.target.value })
+                    }
+                    placeholder="观点小标题（可留空 避免整齐分点）"
+                    className="flex-1 bg-transparent text-sm font-semibold text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => removeSection(section.id)}
+                    aria-label={`删除章节 ${idx + 1}`}
+                    className="rounded p-1 text-zinc-400 transition hover:text-red-500"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                <textarea
+                  rows={5}
+                  value={section.content}
                   onChange={(e) =>
-                    updateSection(section.id, { heading: e.target.value })
+                    updateSection(section.id, { content: e.target.value })
                   }
-                  placeholder="段落小标题（可留空，避免整齐分点）"
-                  className="flex-1 bg-transparent text-sm font-semibold text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
+                  placeholder="具体场景举例讲清机制与影响..."
+                  className="w-full rounded-xl border border-zinc-200 bg-zinc-50/40 px-3.5 py-3 text-sm leading-relaxed text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
                 />
-                <button
-                  type="button"
-                  onClick={() => removeSection(section.id)}
-                  aria-label={`删除章节 ${idx + 1}`}
-                  className="rounded p-1 text-zinc-400 transition hover:text-red-500"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+
+                {/* Per-section AI & Screenshot Actions */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() =>
+                      void handleSectionAssist(section.id, "continue")
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-700 transition hover:border-indigo-300 hover:text-indigo-700 disabled:opacity-50"
+                  >
+                    {isBusy ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-3 w-3 text-indigo-600" />
+                    )}
+                    续写扩充
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => {
+                      setOpinionSectionId(
+                        showOpinionInput ? null : section.id
+                      );
+                      setOpinionDraft("");
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-700 transition hover:border-indigo-300 hover:text-indigo-700 disabled:opacity-50"
+                  >
+                    <MessageSquarePlus className="h-3 w-3" />
+                    加我的观点
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() =>
+                      void handleSectionAssist(section.id, "rewrite")
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-700 transition hover:border-indigo-300 hover:text-indigo-700 disabled:opacity-50"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    换一版
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setScreenshotSectionId(section.id)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
+                  >
+                    <ImageIcon className="h-3 w-3" />
+                    {section.imageDataUrl ? "编辑脱敏截图" : "配图 / 脱敏"}
+                  </button>
+                </div>
+
+                {/* Inline My Opinion Input */}
+                {showOpinionInput && (
+                  <div className="flex gap-2 rounded-xl border border-indigo-100 bg-indigo-50/40 p-2.5">
+                    <input
+                      type="text"
+                      value={opinionDraft}
+                      onChange={(e) => setOpinionDraft(e.target.value)}
+                      placeholder="写一句你的观点（如：我觉得这波真正利好的是小团队而不是大厂）..."
+                      className="flex-1 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={!opinionDraft.trim() || isBusy}
+                      onClick={() =>
+                        void handleSectionAssist(
+                          section.id,
+                          "add-opinion",
+                          opinionDraft
+                        )
+                      }
+                      className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-40"
+                    >
+                      融入扩写
+                    </button>
+                  </div>
+                )}
+
+                {/* Attached Screenshot Thumbnail */}
+                {section.imageDataUrl && (
+                  <div className="flex items-center gap-3 rounded-xl border border-zinc-200 bg-zinc-50/60 p-2.5">
+                    <img
+                      src={section.imageDataUrl}
+                      alt={section.imageCaption || "段落真实截图"}
+                      className="h-16 w-28 rounded-lg border border-zinc-200 object-cover"
+                    />
+                    <div className="flex-1 space-y-1">
+                      <div className="text-xs font-medium text-zinc-700">
+                        已挂载处理后真实截图
+                      </div>
+                      <input
+                        type="text"
+                        value={section.imageCaption ?? ""}
+                        onChange={(e) =>
+                          updateSection(section.id, {
+                            imageCaption: e.target.value,
+                          })
+                        }
+                        placeholder="图片说明（选填）"
+                        className="w-full bg-transparent text-xs text-zinc-500 placeholder:text-zinc-400 focus:outline-none"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateSection(section.id, { imageDataUrl: undefined })
+                      }
+                      className="rounded-lg px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-200/60 hover:text-red-600"
+                    >
+                      移除
+                    </button>
+                  </div>
+                )}
+
+                {!section.imageDataUrl && (
+                  <input
+                    type="text"
+                    value={section.imageCaption ?? ""}
+                    onChange={(e) =>
+                      updateSection(section.id, {
+                        imageCaption: e.target.value,
+                      })
+                    }
+                    placeholder="真实截图提示（截不到真实图只放首评链接）"
+                    className="w-full bg-transparent px-1 text-xs text-zinc-500 placeholder:text-zinc-400 focus:text-zinc-800 focus:outline-none"
+                  />
+                )}
               </div>
-
-              <textarea
-                rows={4}
-                value={section.content}
-                onChange={(e) =>
-                  updateSection(section.id, { content: e.target.value })
-                }
-                placeholder="具体场景举例讲清机制与影响..."
-                className="w-full rounded-xl border border-zinc-200 bg-zinc-50/50 px-3.5 py-3 text-sm leading-relaxed text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
-              />
-
-              <input
-                type="text"
-                value={section.imageCaption ?? ""}
-                onChange={(e) =>
-                  updateSection(section.id, { imageCaption: e.target.value })
-                }
-                placeholder="真实截图提示（只用真实截图，截不到只给链接）"
-                className="w-full bg-transparent px-1 text-xs text-zinc-500 placeholder:text-zinc-400 focus:text-zinc-800 focus:outline-none"
-              />
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
 
-      {/* Conclusion (No CTA / Comment Bait) */}
+      {/* Conclusion */}
       <section className="space-y-2 border-t border-zinc-100 pt-8">
         <label htmlFor="article-cta" className="block text-xs text-zinc-500">
           结尾结论收束（不写「我打算」和评论区互动式收尾）
@@ -422,7 +631,7 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
         <section className="space-y-2.5 rounded-xl border border-zinc-200 bg-zinc-50/60 p-4">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-zinc-700">
-              首评链接（发在第一条回复，不塞正文）
+              首评链接（发在第一条回复 不塞正文）
             </span>
             <button
               type="button"
@@ -448,6 +657,21 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
           </ul>
         </section>
       )}
+
+      <ScreenshotEditorModal
+        open={Boolean(screenshotSectionId)}
+        sectionTitle={activeScreenshotSection?.heading || "正文段落"}
+        initialImageUrl={activeScreenshotSection?.imageDataUrl}
+        onClose={() => setScreenshotSectionId(null)}
+        onSave={(dataUrl, redBoxCount) => {
+          if (screenshotSectionId) {
+            updateSection(screenshotSectionId, {
+              imageDataUrl: dataUrl,
+              redBoxCount,
+            });
+          }
+        }}
+      />
     </div>
   );
 }

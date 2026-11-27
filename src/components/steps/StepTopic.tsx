@@ -4,6 +4,7 @@ import { useState } from "react";
 import {
   ArrowRight,
   Check,
+  ChevronDown,
   ChevronRight,
   Copy,
   ExternalLink,
@@ -14,9 +15,10 @@ import {
   Search,
   Sparkles,
 } from "lucide-react";
-import { validateProviderConfig } from "@/lib/providers";
+import { AI_PROVIDER_IDS, validateProviderConfig } from "@/lib/providers";
 import {
   QUICK_HOTSPOT_TAGS,
+  buildDefaultFormatSuggestions,
   buildDraftPrompt,
   buildIntelPrompt,
   getDefaultHotTopics,
@@ -24,14 +26,20 @@ import {
 } from "@/lib/research";
 import {
   CURATED_SOURCES,
-  SOURCE_CATEGORIES,
-  getSourcesByCategory,
-  type SourceCategory,
+  TREND_CHANNELS,
+  getSourcesByChannel,
 } from "@/lib/sources";
-import { CONTENT_MODES, getContentModeMeta } from "@/lib/templates";
+import { getContentModeMeta } from "@/lib/templates";
 import { useSettingsStore } from "@/store/useSettingsStore";
 import { useWorkflowStore } from "@/store/useWorkflowStore";
-import type { HotTopic, IntelItem } from "@/types/workflow";
+import type {
+  AIProviderId,
+  AngleOption,
+  FormatSuggestion,
+  HotTopic,
+  IntelItem,
+  TrendChannel,
+} from "@/types/workflow";
 
 interface StepTopicProps {
   onOpenSettings: () => void;
@@ -43,6 +51,8 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
     setTopicStage,
     setSearchQuery,
     setHotTopics,
+    updateHotTopicSummaries,
+    setAngleAndFormatSuggestions,
     pickHotTopic,
     pickAngle,
     pickFormat,
@@ -59,10 +69,10 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
   const isApiReady =
     collabMode === "api" && validateProviderConfig(currentProvider).valid;
 
-  const [activeCategory, setActiveCategory] = useState<SourceCategory | "all">(
-    "all"
-  );
+  const [activeChannel, setActiveChannel] = useState<TrendChannel>("all");
   const [searching, setSearching] = useState(false);
+  const [summarizing, setSummarizing] = useState(false);
+  const [ideating, setIdeating] = useState(false);
   const [customAngle, setCustomAngle] = useState("");
   const [collecting, setCollecting] = useState(false);
   const [grokSearching, setGrokSearching] = useState(false);
@@ -74,6 +84,10 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
   const [manualTitle, setManualTitle] = useState("");
   const [manualSnippet, setManualSnippet] = useState("");
   const [manualUrl, setManualUrl] = useState("");
+  const [expandedIntelIds, setExpandedIntelIds] = useState<Record<string, boolean>>({});
+  const [selectedResearchModels, setSelectedResearchModels] = useState<
+    AIProviderId[]
+  >(["google", "grok"]);
 
   const stage = project.topicStage ?? "search";
   const allTopics =
@@ -81,28 +95,35 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
       ? project.hotTopics
       : getDefaultHotTopics();
 
-  const visibleTopics =
-    activeCategory === "all"
+  const visibleTopics = (
+    activeChannel === "all"
       ? allTopics
-      : allTopics.filter((t) => !t.category || t.category === activeCategory);
+      : allTopics.filter((t) => t.channel === activeChannel)
+  )
+    .slice()
+    .sort((a, b) => (b.recommendScore ?? 80) - (a.recommendScore ?? 80));
+
+  const formatSuggestions =
+    project.formatSuggestions && project.formatSuggestions.length > 0
+      ? project.formatSuggestions
+      : buildDefaultFormatSuggestions(
+          project.selectedHotTopic?.title || project.topicKeyword
+        );
 
   const handleSearchTrends = async (
     queryOverride?: string,
-    categoryOverride?: SourceCategory | "all"
+    channelOverride?: TrendChannel
   ) => {
     const q = (queryOverride ?? project.searchQuery).trim();
-    const cat = categoryOverride ?? activeCategory;
-    if (queryOverride !== undefined) {
-      setSearchQuery(q);
-    }
-    if (categoryOverride !== undefined) {
-      setActiveCategory(cat);
-    }
+    const ch = channelOverride ?? activeChannel;
+    if (queryOverride !== undefined) setSearchQuery(q);
+    if (channelOverride !== undefined) setActiveChannel(ch);
+
     setSearching(true);
     try {
       const res = await fetch(
-        `/api/trends?q=${encodeURIComponent(q)}&category=${encodeURIComponent(
-          cat
+        `/api/trends?q=${encodeURIComponent(q)}&channel=${encodeURIComponent(
+          ch
         )}`
       );
       if (res.ok) {
@@ -120,6 +141,93 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
     }
   };
 
+  const handleAiSummarizeTopics = async () => {
+    if (!isApiReady) {
+      onOpenSettings();
+      return;
+    }
+    setSummarizing(true);
+    try {
+      const res = await fetch("/api/ai/ideate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          task: "summarize-topics",
+          provider: {
+            id: currentProvider.id,
+            protocol: currentProvider.protocol,
+            apiKey: currentProvider.apiKey,
+            baseUrl: currentProvider.baseUrl,
+            model: currentProvider.model,
+          },
+          topics: visibleTopics.slice(0, 12).map((t) => ({
+            id: t.id,
+            title: t.title,
+            source: t.source,
+          })),
+        }),
+      });
+      const data = (await res.json()) as {
+        summaries?: Array<{
+          id: string;
+          zhSummary: string;
+          recommendScore: number;
+        }>;
+      };
+      if (res.ok && data.summaries) {
+        updateHotTopicSummaries(data.summaries);
+      }
+    } finally {
+      setSummarizing(false);
+    }
+  };
+
+  const triggerAiTailorAngles = async (topic: HotTopic) => {
+    if (!isApiReady) return;
+    setIdeating(true);
+    try {
+      const res = await fetch("/api/ai/ideate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          task: "angles-and-formats",
+          provider: {
+            id: currentProvider.id,
+            protocol: currentProvider.protocol,
+            apiKey: currentProvider.apiKey,
+            baseUrl: currentProvider.baseUrl,
+            model: currentProvider.model,
+          },
+          topic: topic.title,
+          zhSummary: topic.zhSummary,
+          voiceRules: author.voiceRules,
+        }),
+      });
+      const data = (await res.json()) as {
+        angles?: AngleOption[];
+        formats?: FormatSuggestion[];
+      };
+      if (res.ok && data.angles) {
+        setAngleAndFormatSuggestions(data.angles, data.formats);
+      }
+    } finally {
+      setIdeating(false);
+    }
+  };
+
+  const handlePickTopic = (topic: HotTopic) => {
+    pickHotTopic(topic);
+    if (isApiReady) {
+      void triggerAiTailorAngles(topic);
+    }
+  };
+
+  const toggleResearchModel = (id: AIProviderId) => {
+    setSelectedResearchModels((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
   const handleCollectIntel = async () => {
     setCollecting(true);
     const query =
@@ -127,6 +235,19 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
       project.selectedHotTopic?.title ||
       project.activeTitle ||
       project.topicKeyword;
+
+    const activeModels = selectedResearchModels
+      .map((id) => providers[id])
+      .filter((p) => p && p.apiKey.trim())
+      .map((p) => ({
+        id: p.id,
+        shortName: p.shortName,
+        protocol: p.protocol,
+        apiKey: p.apiKey,
+        baseUrl: p.baseUrl,
+        model: p.model,
+      }));
+
     try {
       const res = await fetch("/api/research", {
         method: "POST",
@@ -135,12 +256,14 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
           query,
           topic: project.activeTitle || project.selectedHotTopic?.title,
           angle: project.selectedAngle,
+          models: activeModels,
         }),
       });
       if (res.ok) {
         const data = (await res.json()) as { items?: IntelItem[] };
         if (data.items) {
           setIntelItems(data.items);
+          setExpandedIntelIds({});
         }
       }
     } finally {
@@ -176,15 +299,15 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
       };
       if (data.mode === "api" && data.items && data.items.length > 0) {
         setIntelItems([...data.items, ...(project.intelItems ?? [])]);
-        setGrokNotice(`Grok X 扒料完成 已新增 ${data.items.length} 条 X 实时线索`);
+        setGrokNotice(`Grok X 扒料完成 新增 ${data.items.length} 条 X 实时线索`);
       } else if (data.prompt) {
         try {
           await navigator.clipboard.writeText(data.prompt);
           setGrokNotice(
-            "未配置 Grok API Key 已自动复制 X 扒料指令 粘贴到 grok.com 即可 扒完点「手动补充」贴回"
+            "未填 Grok API Key 已自动复制 X 扒料指令 去 grok.com 粘贴即可 扒完点「手动补充」贴回"
           );
         } catch {
-          setGrokNotice("未配置 Grok API Key 请在右上角设置填写 Grok Key 或去 grok.com 检索");
+          setGrokNotice("未填 Grok API Key 请在右上角设置填写或去 grok.com 检索");
         }
       } else if (data.error) {
         setGrokNotice(data.error);
@@ -223,12 +346,12 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
         error?: string;
       };
       if (!res.ok || !data.draft) {
-        setGenError(data.error || "AI 生成失败，请检查 API 配置");
+        setGenError(data.error || "AI 生成失败 请检查 API 配置");
         return;
       }
       applyGeneratedDraft(data.draft);
     } catch {
-      setGenError("网络请求失败，请检查网络或 API Base URL");
+      setGenError("网络请求失败 请检查网络或 API Base URL");
     } finally {
       setGenerating(false);
     }
@@ -260,6 +383,10 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
     setManualSnippet("");
     setManualUrl("");
     setShowManualAdd(false);
+  };
+
+  const toggleExpandIntel = (id: string) => {
+    setExpandedIntelIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
   const selectedIntelCount = (project.intelItems ?? []).filter(
@@ -325,14 +452,14 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
             <>
               <ChevronRight className="h-3.5 w-3.5 text-zinc-400" />
               <span className="rounded-md bg-indigo-50 px-2 py-1 font-medium text-indigo-700">
-                收集消息
+                全面搜集
               </span>
             </>
           )}
         </div>
       )}
 
-      {/* STAGE 1A: Search Hotspots */}
+      {/* STAGE 1A: Macro Topics + 7 Non-Overlapping Channels + Ranked Chinese Summaries */}
       {stage === "search" && (
         <div className="space-y-6 pt-2">
           <div className="space-y-2 text-center">
@@ -340,7 +467,7 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
               今天想抓什么热点？
             </h2>
             <p className="text-xs text-zinc-500">
-              聚合 {CURATED_SOURCES.length} 个核实信源（快讯媒体 官方实验室 榜单 通讯聚合 中文区 BetterOPC）
+              按推荐度从高到低排列 自动附中文大意 选中后由 AI 定制切入点与全面搜集
             </p>
           </div>
 
@@ -356,7 +483,7 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
               type="text"
               value={project.searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="搜热点或拉取最新一手新闻（OpenAI Anthropic DeepMind 开源 商业...）"
+              placeholder="输入关键词搜热点（AI 模型 时政 股市 软件 Skill...）"
               className="w-full rounded-2xl border border-zinc-200 bg-zinc-50/70 py-3.5 pl-11 pr-28 text-sm text-zinc-900 placeholder:text-zinc-400 shadow-xs transition focus:border-indigo-500 focus:bg-white focus:outline-none"
             />
             <button
@@ -369,73 +496,91 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
               ) : (
                 <Flame className="h-3.5 w-3.5" />
               )}
-              拉取热点
+              搜热点
             </button>
           </form>
 
-          {/* Quick keyword tags */}
+          {/* Row 1: Broad Macro Themes */}
           <div className="flex flex-wrap items-center justify-center gap-1.5">
             {QUICK_HOTSPOT_TAGS.map((tag) => (
               <button
                 key={tag}
                 type="button"
                 onClick={() => void handleSearchTrends(tag)}
-                className="rounded-full border border-zinc-200 bg-white px-3 py-1 text-xs text-zinc-600 transition hover:border-zinc-300 hover:bg-zinc-50 hover:text-zinc-900"
+                className="rounded-full border border-zinc-200 bg-white px-3.5 py-1 text-xs font-medium text-zinc-700 transition hover:border-indigo-300 hover:bg-indigo-50/50 hover:text-indigo-700"
               >
                 {tag}
               </button>
             ))}
           </div>
 
-          {/* Source Category Tabs */}
+          {/* Row 2: 7 Mutually Exclusive Channels */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 pb-3">
             <div className="flex flex-wrap gap-1.5">
-              {SOURCE_CATEGORIES.map((cat) => (
+              {TREND_CHANNELS.map((ch) => (
                 <button
-                  key={cat.id}
+                  key={ch.id}
                   type="button"
-                  onClick={() => void handleSearchTrends(undefined, cat.id)}
+                  onClick={() => void handleSearchTrends(undefined, ch.id)}
                   className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
-                    activeCategory === cat.id
+                    activeChannel === ch.id
                       ? "bg-zinc-900 text-white"
                       : "text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900"
                   }`}
                 >
-                  {cat.label}
+                  {ch.label}
                 </button>
               ))}
             </div>
+
             <button
               type="button"
-              onClick={onOpenSettings}
-              className="text-xs text-zinc-400 transition hover:text-zinc-900"
+              onClick={() => void handleAiSummarizeTopics()}
+              disabled={summarizing}
+              className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-50"
             >
-              AI {currentProvider.shortName} 口吻规则
+              {summarizing ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <Sparkles className="h-3 w-3" />
+              )}
+              AI 总结中文与打分
             </button>
           </div>
 
-          {/* Hot topics list (richer density, clean spacing) */}
+          {/* Ranked Hot Topics List */}
           <div className="space-y-2.5">
-            {visibleTopics.map((topic) => (
+            {visibleTopics.map((topic, idx) => (
               <div
                 key={topic.id}
-                className="group flex items-start justify-between gap-4 rounded-xl border border-zinc-200/80 bg-white p-4 transition hover:border-indigo-300 hover:bg-indigo-50/25"
+                className="group flex items-start justify-between gap-4 rounded-xl border border-zinc-200/80 bg-white p-4 transition hover:border-indigo-300 hover:bg-indigo-50/20"
               >
                 <button
                   type="button"
-                  onClick={() => pickHotTopic(topic)}
-                  className="flex-1 space-y-1 text-left"
+                  onClick={() => handlePickTopic(topic)}
+                  className="flex-1 space-y-1.5 text-left"
                 >
                   <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                        idx === 0 || topic.recommendScore >= 92
+                          ? "bg-indigo-600 text-white"
+                          : topic.recommendScore >= 86
+                          ? "bg-indigo-50 text-indigo-700"
+                          : "bg-zinc-100 text-zinc-600"
+                      }`}
+                    >
+                      推荐 {topic.recommendScore}
+                    </span>
                     <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600">
                       {topic.source}
                     </span>
-                    <span className="text-sm font-medium text-zinc-900 group-hover:text-indigo-950">
+                    <span className="text-sm font-semibold text-zinc-900 group-hover:text-indigo-950">
                       {topic.title}
                     </span>
                   </div>
-                  <p className="text-xs leading-relaxed text-zinc-500">
-                    {topic.summary}
+                  <p className="text-xs leading-relaxed text-zinc-600">
+                    {topic.zhSummary || topic.summary}
                   </p>
                 </button>
 
@@ -454,10 +599,10 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
                   )}
                   <button
                     type="button"
-                    onClick={() => pickHotTopic(topic)}
-                    className="inline-flex items-center gap-0.5 text-xs font-medium text-zinc-500 transition group-hover:text-indigo-600"
+                    onClick={() => handlePickTopic(topic)}
+                    className="inline-flex items-center gap-0.5 text-xs font-medium text-zinc-600 transition group-hover:text-indigo-600"
                   >
-                    选用
+                    开始做
                     <ArrowRight className="h-3.5 w-3.5" />
                   </button>
                 </div>
@@ -465,13 +610,16 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
             ))}
           </div>
 
-          {/* Curated 21-source direct directory */}
+          {/* Curated Source Directory */}
           <details className="rounded-xl border border-zinc-200 bg-zinc-50/60 px-4 py-3 text-xs">
             <summary className="cursor-pointer select-none font-medium text-zinc-700">
-              一手信源直达清单（{getSourcesByCategory(activeCategory).length} 个 核出处与捡漏用）
+              一手信源直达清单（{getSourcesByChannel(activeChannel).length || CURATED_SOURCES.length} 个 核出处与捡漏用）
             </summary>
             <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {getSourcesByCategory(activeCategory).map((src) => (
+              {(getSourcesByChannel(activeChannel).length > 0
+                ? getSourcesByChannel(activeChannel)
+                : CURATED_SOURCES
+              ).map((src) => (
                 <a
                   key={src.id}
                   href={src.url}
@@ -488,26 +636,56 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
         </div>
       )}
 
-      {/* STAGE 1B: Choose Angle (optional) */}
+      {/* STAGE 1B: AI-Tailored 4 Angles (Praise / Oppose / Review / Life) */}
       {stage === "angle" && (
         <div className="space-y-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="space-y-1">
               <h2 className="text-lg font-semibold text-zinc-900">
-                你想从什么方向切入？（可选）
+                选择切入方向（AI 按所选主题定制）
               </h2>
               <p className="text-xs text-zinc-500">
                 已选主题：{project.selectedHotTopic?.title || project.topicKeyword}
               </p>
+              {project.selectedHotTopic?.zhSummary && (
+                <p className="text-xs text-zinc-600">
+                  中文大意：{project.selectedHotTopic.zhSummary}
+                </p>
+              )}
             </div>
-            <button
-              type="button"
-              onClick={() => pickAngle("")}
-              className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
-            >
-              不写方向，交给 AI 决定
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (project.selectedHotTopic) {
+                    if (!isApiReady) {
+                      onOpenSettings();
+                    } else {
+                      void triggerAiTailorAngles(project.selectedHotTopic);
+                    }
+                  }
+                }}
+                disabled={ideating}
+                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-50"
+              >
+                {ideating ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5" />
+                )}
+                {ideating ? "AI 定制中..." : "AI 定制切入点"}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => pickAngle("")}
+                className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100"
+              >
+                不写方向 交给 AI
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -518,13 +696,16 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
                 onClick={() => pickAngle(opt.title)}
                 className="group rounded-xl border border-zinc-200 bg-white p-4 text-left transition hover:border-indigo-300 hover:bg-indigo-50/30"
               >
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium text-zinc-900">
-                    {opt.title}
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-medium text-zinc-600">
+                    {opt.typeLabel}
                   </span>
                   <ArrowRight className="h-3.5 w-3.5 text-zinc-400 transition group-hover:translate-x-0.5 group-hover:text-indigo-600" />
                 </div>
-                <p className="mt-1.5 text-xs leading-relaxed text-zinc-500">
+                <div className="text-sm font-semibold text-zinc-900">
+                  {opt.title}
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-zinc-500">
                   {opt.description}
                 </p>
               </button>
@@ -559,7 +740,7 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
         </div>
       )}
 
-      {/* STAGE 1C: Choose Content Format */}
+      {/* STAGE 1C: AI-Tailored Content Formats */}
       {stage === "format" && (
         <div className="space-y-6">
           <div className="space-y-1">
@@ -567,28 +748,26 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
               打算做成什么内容形态？
             </h2>
             <p className="text-xs text-zinc-500">
-              新闻类留白短狠准 方法类写全 选定后进入大范围核查与搜集
+              已针对当前主题推荐具体形态 选定后进入多模型全面搜集
             </p>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {CONTENT_MODES.map((mode) => (
+            {formatSuggestions.map((fmt) => (
               <button
-                key={mode.id}
+                key={fmt.id}
                 type="button"
-                onClick={() => pickFormat(mode.id)}
+                onClick={() => pickFormat(fmt.mode)}
                 className="group rounded-xl border border-zinc-200 bg-white p-4 text-left transition hover:border-indigo-300 hover:bg-indigo-50/30"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-medium text-zinc-900">
-                    {mode.name}
+                  <span className="text-sm font-semibold text-zinc-900">
+                    {fmt.title}
                   </span>
-                  <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-medium text-zinc-600">
-                    {mode.badge}
-                  </span>
+                  <ArrowRight className="h-3.5 w-3.5 text-zinc-400 transition group-hover:translate-x-0.5 group-hover:text-indigo-600" />
                 </div>
                 <p className="mt-1.5 text-xs leading-relaxed text-zinc-500">
-                  {mode.description}
+                  {fmt.description}
                 </p>
               </button>
             ))}
@@ -596,9 +775,9 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
         </div>
       )}
 
-      {/* STAGE 1D: Locked Topic + Wide-range Intel Collection */}
+      {/* STAGE 1D: Multi-Model Broad Intel Collection (Collapsed by Default) */}
       {stage === "research" && (
-        <div className="space-y-8">
+        <div className="space-y-7">
           <div className="space-y-2 rounded-2xl border border-zinc-200 bg-zinc-50/70 p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs text-zinc-500">已锁定主题</span>
@@ -619,69 +798,94 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-semibold text-zinc-900">
-                  大范围收集消息
+                  多模型全面搜集资料
                 </h2>
                 <p className="text-xs text-zinc-500">
-                  从官方博客 快讯媒体 Hacker News Reddit GitHub 同步拉取可核实出处
+                  同步抓原文报道 X 正反讨论 Reddit YouTube 视频与数据 每条默认折叠方便扫读
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => void handleCollectIntel()}
-                  disabled={collecting}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 px-4 py-2 text-xs font-medium text-white transition hover:bg-zinc-800 disabled:opacity-60"
-                >
-                  {collecting ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Radar className="h-3.5 w-3.5" />
-                  )}
-                  {collecting ? "全网核查中..." : "一键大范围收集消息"}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => void handleGrokXSearch()}
-                  disabled={grokSearching}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-60"
-                >
-                  {grokSearching ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Search className="h-3.5 w-3.5" />
-                  )}
-                  Grok X 扒料
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleCopyIntelPrompt}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs text-zinc-700 transition hover:bg-zinc-50"
-                >
-                  {copiedPrompt ? (
-                    <>
-                      <Check className="h-3.5 w-3.5 text-emerald-600" />
-                      已复制
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5" />
-                      复制给 {currentProvider.shortName}
-                    </>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setShowManualAdd((v) => !v)}
-                  className="inline-flex items-center gap-1 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs text-zinc-700 transition hover:bg-zinc-50"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  手动补充
-                </button>
+              {/* Multi-model selector chips */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] text-zinc-400">协同模型：</span>
+                {AI_PROVIDER_IDS.filter((id) => id !== "muse").map((id) => {
+                  const p = providers[id];
+                  const active = selectedResearchModels.includes(id);
+                  const hasKey = Boolean(p.apiKey.trim());
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => toggleResearchModel(id)}
+                      className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
+                        active
+                          ? "border-indigo-300 bg-indigo-50 text-indigo-700"
+                          : "border-zinc-200 bg-white text-zinc-500 hover:text-zinc-800"
+                      }`}
+                    >
+                      {p.shortName}
+                      {hasKey ? " ✓" : ""}
+                    </button>
+                  );
+                })}
               </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleCollectIntel()}
+                disabled={collecting}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 px-4 py-2 text-xs font-medium text-white transition hover:bg-zinc-800 disabled:opacity-60"
+              >
+                {collecting ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Radar className="h-3.5 w-3.5" />
+                )}
+                {collecting ? "多源多模型搜集中..." : "一键全面收集消息"}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleGrokXSearch()}
+                disabled={grokSearching}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-60"
+              >
+                {grokSearching ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Search className="h-3.5 w-3.5" />
+                )}
+                Grok X 扒料
+              </button>
+
+              <button
+                type="button"
+                onClick={handleCopyIntelPrompt}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs text-zinc-700 transition hover:bg-zinc-50"
+              >
+                {copiedPrompt ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-emerald-600" />
+                    已复制
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" />
+                    复制给 {currentProvider.shortName}
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowManualAdd((v) => !v)}
+                className="inline-flex items-center gap-1 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs text-zinc-700 transition hover:bg-zinc-50"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                手动补充
+              </button>
             </div>
 
             {showManualAdd && (
@@ -691,7 +895,7 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
                     type="text"
                     value={manualTitle}
                     onChange={(e) => setManualTitle(e.target.value)}
-                    placeholder="出处标题（如 OpenAI 官方公告 / X 爆料）"
+                    placeholder="出处标题（如 X 正方/反方帖子 原文报道）"
                     className="rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none"
                   />
                   <input
@@ -706,7 +910,7 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
                   rows={3}
                   value={manualSnippet}
                   onChange={(e) => setManualSnippet(e.target.value)}
-                  placeholder="粘贴你核实过的事实与数字..."
+                  placeholder="粘贴你核实过的事实 正反观点或数据..."
                   className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none"
                 />
                 <div className="flex justify-end gap-2">
@@ -749,10 +953,11 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
               </div>
             )}
 
+            {/* Collapsible Intel Accordion List */}
             {(project.intelItems ?? []).length === 0 ? (
               <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-zinc-200 bg-zinc-50/40 py-10 text-center">
                 <p className="text-xs text-zinc-500">
-                  先点上方「一键大范围收集消息」核实出处，或直接进入 AI 写稿台
+                  点「一键全面收集消息」拉取原文 X 正反观点 Reddit 与 YouTube 资料，或直接进入 AI 写稿
                 </p>
                 <button
                   type="button"
@@ -766,18 +971,17 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
                     <Sparkles className="h-3.5 w-3.5" />
                   )}
                   {generating
-                    ? "AI 正在按你的口吻写稿..."
+                    ? "AI 正在撰写深度长文..."
                     : isApiReady
-                    ? `直接用 ${currentProvider.shortName} AI 按我的口吻生成`
+                    ? `直接用 ${currentProvider.shortName} 生成深度长文`
                     : "进入 AI 写稿台"}
                 </button>
               </div>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500">
                   <span>
-                    已勾选 {selectedIntelCount} / {project.intelItems.length}{" "}
-                    条核实出处
+                    已选 {selectedIntelCount} / {project.intelItems.length} 条（点击单条可展开详情）
                   </span>
                   <button
                     type="button"
@@ -791,55 +995,83 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
                       <Sparkles className="h-3.5 w-3.5" />
                     )}
                     {generating
-                      ? "AI 正在按你的口吻写稿..."
+                      ? "AI 正在梳理长文..."
                       : isApiReady
-                      ? `带入出处，用 ${currentProvider.shortName} 按我的口吻成稿`
-                      : "带入出处，进入 AI 写稿"}
+                      ? `带入资料 用 ${currentProvider.shortName} 生成深度长文`
+                      : "带入资料 开始写稿"}
                   </button>
                 </div>
 
-                {project.intelItems.map((item) => (
-                  <div
-                    key={item.id}
-                    className={`flex items-start gap-3 rounded-xl border p-3.5 transition ${
-                      item.selected
-                        ? "border-zinc-200 bg-white"
-                        : "border-zinc-100 bg-zinc-50/50 opacity-55"
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={item.selected}
-                      onChange={() => toggleIntelItem(item.id)}
-                      aria-label={`选择情报 ${item.title}`}
-                      className="mt-1 h-3.5 w-3.5 accent-indigo-600"
-                    />
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-700">
-                          {item.meta || item.source}
-                        </span>
-                        {item.url && (
-                          <a
-                            href={item.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-0.5 text-[11px] text-indigo-600 hover:underline"
+                <div className="divide-y divide-zinc-100 rounded-xl border border-zinc-200 bg-white">
+                  {project.intelItems.map((item) => {
+                    const expanded = Boolean(expandedIntelIds[item.id]);
+                    return (
+                      <div
+                        key={item.id}
+                        className={`px-3.5 py-2.5 transition ${
+                          item.selected ? "" : "opacity-50"
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <input
+                            type="checkbox"
+                            checked={item.selected}
+                            onChange={() => toggleIntelItem(item.id)}
+                            aria-label={`选择情报 ${item.title}`}
+                            className="h-3.5 w-3.5 shrink-0 accent-indigo-600"
+                          />
+                          <span
+                            className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                              item.source === "X 反方"
+                                ? "bg-rose-50 text-rose-700"
+                                : item.source === "X 正方"
+                                ? "bg-emerald-50 text-emerald-700"
+                                : item.source === "YouTube"
+                                ? "bg-red-50 text-red-700"
+                                : "bg-zinc-100 text-zinc-700"
+                            }`}
                           >
-                            原出处
-                            <ExternalLink className="h-2.5 w-2.5" />
-                          </a>
+                            {item.source}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => toggleExpandIntel(item.id)}
+                            className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left"
+                          >
+                            <span className="truncate text-xs font-medium text-zinc-900">
+                              {item.title}
+                            </span>
+                            {expanded ? (
+                              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                            ) : (
+                              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                            )}
+                          </button>
+                        </div>
+
+                        {expanded && (
+                          <div className="mt-2 space-y-1.5 pl-6 text-xs text-zinc-600">
+                            <p className="leading-relaxed">{item.snippet}</p>
+                            <div className="flex items-center gap-3 text-[11px] text-zinc-400">
+                              {item.meta && <span>{item.meta}</span>}
+                              {item.url && (
+                                <a
+                                  href={item.url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-0.5 text-indigo-600 hover:underline"
+                                >
+                                  查看原文出处
+                                  <ExternalLink className="h-2.5 w-2.5" />
+                                </a>
+                              )}
+                            </div>
+                          </div>
                         )}
                       </div>
-                      <div className="text-sm font-medium text-zinc-900">
-                        {item.title}
-                      </div>
-                      <p className="text-xs leading-relaxed text-zinc-500">
-                        {item.snippet}
-                      </p>
-                    </div>
-                  </div>
-                ))}
+                    );
+                  })}
+                </div>
               </div>
             )}
           </div>

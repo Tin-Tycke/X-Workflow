@@ -3,6 +3,7 @@ import type {
   ArticleProject,
   AuthorProfile,
   ContentMode,
+  FormatSuggestion,
   HotTopic,
   IntelItem,
 } from "@/types/workflow";
@@ -25,13 +26,13 @@ export interface GeneratedDraftPayload {
 }
 
 export const QUICK_HOTSPOT_TAGS = [
-  "OpenAI",
-  "Anthropic",
-  "DeepMind",
-  "AI Agent",
-  "开源模型",
-  "商业财经",
-  "硬件端侧",
+  "AI 模型",
+  "时政",
+  "股市财经",
+  "软件工具",
+  "Skill / Agent",
+  "硬件科技",
+  "开源生态",
 ];
 
 export function parseRssItems(
@@ -66,7 +67,6 @@ export function parseRssItems(
       .replace(/\s+/g, " ")
       .trim();
 
-  // Support both RSS <item> and Atom <entry>
   const rssRegex = /<item>([\s\S]*?)<\/item>/gi;
   let match: RegExpExecArray | null;
   while ((match = rssRegex.exec(xml)) !== null && items.length < limit) {
@@ -120,27 +120,67 @@ export function parseRssItems(
 }
 
 export function buildAngleOptions(topicTitle: string): AngleOption[] {
-  const clean = topicTitle.trim() || "该热点";
+  const clean = topicTitle.trim() || "该主题";
   return [
     {
-      id: "angle-judgment",
-      title: "直接下判断 指出严重在哪",
-      description: `不复述新闻，直接判断「${clean}」真正改变格局的地方在哪里。`,
+      id: "angle-praise",
+      type: "praise",
+      typeLabel: "推荐 看好",
+      title: `力挺与推荐 为什么「${clean.slice(0, 20)}」值得立刻关注`,
+      description: `正面拆解核心突破与真实红利，把最值得用的点讲透。`,
     },
     {
-      id: "angle-reality",
-      title: "泼冷水 拆穿过度吹捧",
-      description: `针对「${clean}」里大家跟风吹的部分，拿出真实边界和硬伤。`,
+      id: "angle-oppose",
+      type: "oppose",
+      typeLabel: "对立 质疑",
+      title: `反方泼冷水 拆穿「${clean.slice(0, 20)}」背后的隐患与泡沫`,
+      description: `站在多数人的对立面，指出大家忽略的硬伤、代价或风险。`,
     },
     {
-      id: "angle-workflow",
-      title: "落到真实使用场景",
-      description: `不讲空概念，只写「${clean}」放进我自己的日常工作流里到底有没有用。`,
+      id: "angle-review",
+      type: "review",
+      typeLabel: "测评 对比 教程",
+      title: `深度实测与横向对比 把「${clean.slice(0, 20)}」拆明白`,
+      description: `拿真实数据、竞品表现或完整实操步骤做硬核拆解。`,
     },
     {
-      id: "angle-compare",
-      title: "拿数据榜单直接对比",
-      description: `对照 Artificial Analysis 和 LMArena 的实测数字，把「${clean}」和竞品摆在一起看。`,
+      id: "angle-life",
+      type: "life",
+      typeLabel: "结合生活 个人影响",
+      title: `落到普通人生活 「${clean.slice(0, 20)}」会怎么影响你我`,
+      description: `不谈宏观空话，直接讲清对普通人工作、钱包和日常习惯的真实冲击。`,
+    },
+  ];
+}
+
+export function buildDefaultFormatSuggestions(
+  topicTitle: string
+): FormatSuggestion[] {
+  const short = topicTitle.slice(0, 18) || "该主题";
+  return [
+    {
+      id: "fmt-news",
+      mode: "industry-news",
+      title: "热点深度长文（高流量主推）",
+      description: `围绕「${short}」写一篇 1800 字以上的深度长文，正反观点齐全，自带传播争论点。`,
+    },
+    {
+      id: "fmt-review",
+      mode: "tool-review",
+      title: "硬核测评 / 对比教程",
+      description: `结合真实截图、榜单数据与分步体验，给出明确结论和避坑建议。`,
+    },
+    {
+      id: "fmt-rewrite",
+      mode: "rewrite",
+      title: "爆款翻写 / 尖锐短评",
+      description: `提炼一手核心事实，用强观点和留白钩子打出高转发短长贴。`,
+    },
+    {
+      id: "fmt-agent",
+      mode: "agent-review",
+      title: "Agent / Skill 实操拆解",
+      description: `拆解具体工具或 Skill 的真实能力边界、适用场景与上手姿势。`,
     },
   ];
 }
@@ -151,110 +191,119 @@ export function getDefaultHotTopics(query = ""): HotTopic[] {
     {
       id: "hot-openai-agents",
       title: "OpenAI 与 Anthropic 争夺桌面 Agent 入口 谁先把浏览器和本地文件接顺",
+      zhSummary: "两大头部模型厂同步押注桌面级 Agent，直接接管浏览器和本地文件，第三方壳产品面临生死线。",
       summary: "官方更新频次明显加快，真正决定留存的不是跑分而是日常任务稳定性",
-      tag: "OpenAI",
+      recommendScore: 96,
+      tag: "AI 模型",
       source: "OpenAI",
-      category: "official-labs",
+      channel: "english",
       url: "https://openai.com/news/",
-      heat: "官方",
+      heat: "推荐 96",
     },
     {
-      id: "hot-anthropic-claude",
-      title: "Anthropic 工程团队公开长任务 Agent 实践 多步骤失败率怎么压下来",
-      summary: "一手工程博客拆解上下文管理与工具调用回退策略，适合直接拿来对照实操",
-      tag: "Anthropic",
-      source: "Anthropic",
-      category: "official-labs",
-      url: "https://www.anthropic.com/news",
-      heat: "官方",
+      id: "hot-chip-policy",
+      title: "Nvidia hits pause on chip shipments to Southeast Asia",
+      zhSummary: "英伟达暂停部分东南亚地区 AI 芯片出货，涉及算力合规审查与供应链重组，直接牵动全球算力股与云厂成本。",
+      summary: "英伟达芯片出口合规审查升级，东南亚数据中心建设节奏与算力供给受冲击",
+      recommendScore: 94,
+      tag: "时政",
+      source: "Reuters Technology",
+      channel: "english",
+      url: "https://www.reuters.com/technology/",
+      heat: "推荐 94",
     },
     {
-      id: "hot-deepmind-gemini",
-      title: "Google DeepMind 多模态推理提速 长视频与代码库一次性吞下",
-      summary: "延迟和价格同时往下压，原本跑不动的全量资料核查现在能直接做",
-      tag: "DeepMind",
-      source: "Google DeepMind",
-      category: "official-labs",
-      url: "https://deepmind.google/discover/blog/",
-      heat: "官方",
+      id: "hot-x-grok-hot",
+      title: "X 英文区热议 AI 编程从补全进入后台自主交付时代",
+      zhSummary: "X 上大量独立开发者晒出后台 Agent 自动跑通全流程的实测，争论焦点集中在代码质量失控与初级岗位缩水。",
+      summary: "Grok 实时监测到 X 上关于自主 Agent 替代外包与初级开发的正反大讨论",
+      recommendScore: 92,
+      tag: "Skill / Agent",
+      source: "X-Grok 热点",
+      channel: "x-grok",
+      url: "https://grok.com",
+      heat: "推荐 92",
     },
     {
       id: "hot-lmarena-rank",
       title: "LMArena 盲测榜与 Artificial Analysis 性价比榜出现明显分叉",
+      zhSummary: "盲测口碑第一的模型与速度/价格最优模型不再重合，实测榜单数据直接打脸多家厂商的发布会宣传。",
       summary: "体感第一的模型未必是速度最快的模型，实测数据打脸不少营销宣传",
-      tag: "数据榜单",
+      recommendScore: 90,
+      tag: "AI 模型",
       source: "Artificial Analysis",
-      category: "leaderboards",
+      channel: "leaderboards",
       url: "https://artificialanalysis.ai/",
-      heat: "榜单",
+      heat: "推荐 90",
     },
     {
-      id: "hot-tc-ai",
-      title: "TechCrunch AI 追踪 硅谷 AI 创业公司估值分化 没真实留存的套壳开始掉队",
-      summary: "投资人不再为 Demo 买单，企业采购更看重能否直接替代人工环节",
-      tag: "商业财经",
+      id: "hot-stock-ai-capex",
+      title: "美股科技巨头 AI 资本开支再创新高 华尔街开始追问真实回报率",
+      zhSummary: "微软、谷歌、Meta 持续砸钱买卡建机房，但软件订阅收入增速放缓，股市对纯算力叙事出现分歧。",
+      summary: "算力投入与商业化变现的时间差成为本季度科技股最大博弈点",
+      recommendScore: 89,
+      tag: "股市财经",
       source: "TechCrunch AI",
-      category: "flash-media",
+      channel: "english",
       url: "https://techcrunch.com/category/artificial-intelligence/",
-      heat: "快讯",
-    },
-    {
-      id: "hot-verge-ai",
-      title: "The Verge AI 关注 端侧硬件与系统级 AI 入口新一轮混战",
-      summary: "手机厂商和操作系统方都在抢默认助手位置，第三方 App 生存空间被挤压",
-      tag: "硬件端侧",
-      source: "The Verge AI",
-      category: "flash-media",
-      url: "https://www.theverge.com/ai-artificial-intelligence",
-      heat: "快讯",
-    },
-    {
-      id: "hot-decoder-open",
-      title: "The Decoder 汇总 开源权重模型逼近闭源旗舰 本地部署门槛继续下降",
-      summary: "小参数模型在垂直任务上的表现已经够用，隐私敏感场景开始回流本地",
-      tag: "开源模型",
-      source: "The Decoder",
-      category: "flash-media",
-      url: "https://the-decoder.com/",
-      heat: "快讯",
+      heat: "推荐 89",
     },
     {
       id: "hot-betteropc",
-      title: "BetterOPC 中文区热议 一人公司与个人开发者如何搭低成本 AI 信息流",
-      summary: "从中文社区真实实操反馈看，省时间的不是换模型而是把信源和写作流程固定下来",
-      tag: "中文区",
+      title: "BetterOPC 中文区热议 一人公司如何靠固定信源与 Skill 稳定日更",
+      zhSummary: "中文区创作者实测分享：决定账号涨粉的不是换最强模型，而是把找料、核查、去 AI 腔做成固定流水线。",
+      summary: "中文社区真实实操反馈，省时间的关键是把信源和写作流程固定下来",
+      recommendScore: 88,
+      tag: "Skill / Agent",
       source: "BetterOPC",
-      category: "chinese",
+      channel: "chinese",
       url: "https://betteropc.com",
-      heat: "中文",
+      heat: "推荐 88",
     },
     {
-      id: "hot-tldr-ai",
-      title: "TLDR AI 与 Import AI 周度捡漏 被 X 时间线刷掉的几项关键论文与开源发布",
-      summary: "适合每天扫一眼捡漏，核对原始论文链接与基准测试数字",
-      tag: "通讯聚合",
-      source: "TLDR AI",
-      category: "newsletters",
-      url: "https://tldr.tech/ai",
-      heat: "聚合",
+      id: "hot-youtube-review",
+      title: "YouTube 头部科技频道深度横评 2026 主流本地 AI 工具与隐私边界",
+      zhSummary: "多位百万粉科技博主实测本地优先软件与云端订阅工具的真实差距，评论区集中吐槽 SaaS 订阅通胀。",
+      summary: "视频实测对比本地部署与云端工具的延迟、成本与数据控制权",
+      recommendScore: 86,
+      tag: "软件工具",
+      source: "YouTube 科技",
+      channel: "youtube",
+      url: "https://www.youtube.com/results?search_query=AI+local+first+tools+review",
+      heat: "推荐 86",
     },
     {
-      id: "hot-xai-grok",
-      title: "xAI 持续强化 X 平台实时信息检索 英文区一手快讯速度领先传统媒体",
-      summary: "媒体大多跟在 X 后面报，用官方信源和榜单反查出处最稳妥",
-      tag: "AI Agent",
-      source: "xAI",
-      category: "official-labs",
-      url: "https://x.ai/news",
-      heat: "官方",
+      id: "hot-reddit-localllama",
+      title: "Reddit r/LocalLLaMA 爆帖 开源小模型量化后在消费级 Mac 上跑出惊喜效果",
+      zhSummary: "Reddit 开源社区实测最新量化权重在普通 MacBook 上的推理速度，引发关于还要不要付月费订阅的大讨论。",
+      summary: "社区实测数据与避坑配置汇总，正反观点非常集中",
+      recommendScore: 85,
+      tag: "开源生态",
+      source: "Reddit",
+      channel: "reddit",
+      url: "https://www.reddit.com/r/LocalLLaMA/",
+      heat: "推荐 85",
+    },
+    {
+      id: "hot-verge-hardware",
+      title: "The Verge 关注 端侧 AI 硬件新一轮混战 手机与眼镜谁能成为默认入口",
+      zhSummary: "系统级硬件厂商正试图绕过第三方 App 直接承接用户意图，硬件形态之争直接影响软件生态分发权。",
+      summary: "手机厂商和操作系统方都在抢默认助手位置，第三方 App 生存空间被挤压",
+      recommendScore: 83,
+      tag: "硬件科技",
+      source: "The Verge AI",
+      channel: "english",
+      url: "https://www.theverge.com/ai-artificial-intelligence",
+      heat: "推荐 83",
     },
   ];
 
-  if (!q) return curated;
-  const matched = curated.filter(
+  const sorted = [...curated].sort((a, b) => b.recommendScore - a.recommendScore);
+  if (!q) return sorted;
+  const matched = sorted.filter(
     (t) =>
       t.title.toLowerCase().includes(q) ||
-      t.summary.toLowerCase().includes(q) ||
+      t.zhSummary.toLowerCase().includes(q) ||
       t.tag.toLowerCase().includes(q) ||
       t.source.toLowerCase().includes(q)
   );
@@ -262,13 +311,16 @@ export function getDefaultHotTopics(query = ""): HotTopic[] {
   return [
     {
       id: `hot-custom-${Date.now()}`,
-      title: `${query.trim()} 最新动态与一手核实`,
-      summary: `围绕「${query.trim()}」展开追踪，进入下一步大范围拉取官方与媒体出处`,
-      tag: "自定义搜索",
+      title: `${query.trim()} 最新动态与深度追踪`,
+      zhSummary: `围绕「${query.trim()}」展开的热点选题，选中后由 AI 定制切入点并全网拉取正反观点与素材。`,
+      summary: `围绕「${query.trim()}」展开追踪`,
+      recommendScore: 90,
+      tag: query.trim(),
       source: "关键词追踪",
-      heat: "追踪",
+      channel: "chinese",
+      heat: "推荐 90",
     },
-    ...curated.slice(0, 5),
+    ...sorted.slice(0, 5),
   ];
 }
 
@@ -279,16 +331,17 @@ export function buildIntelPrompt(params: {
   providerName: string;
 }): string {
   return [
-    `帮我核查以下选题的一手出处与真实信息（适配 ${params.providerName}）：`,
+    `帮我围绕以下选题做全面情报搜集（适配 ${params.providerName}）：`,
     `主题：${params.topic}`,
     `方向：${params.angle || "直接找出最有争议或最严重的变化"}`,
     `形态：${getContentModeMeta(params.mode).name}`,
     "",
-    "要求：",
-    "1. 只给真实可核实的官方发布、媒体原链接、榜单数字，绝不编造",
-    "2. 列出 3-5 条关键事实并附原始出处",
-    "3. 指出这件事真正有什么用、严重在哪、存在什么争议或短板",
-    "4. 列出最值得去截真实图的 2-3 个页面链接",
+    "请按以下 5 个维度搜集真实可核实资料（绝不编造）：",
+    "1. 原文核心内容与官方出处链接",
+    "2. X (Twitter) 正方支持观点与代表性讨论",
+    "3. X (Twitter) 反方质疑 / 泼冷水观点",
+    "4. Reddit 社区真实用户反馈与吐槽",
+    "5. 可核查的数据数字、YouTube 视频或值得截真实图的页面链接",
   ].join("\n");
 }
 
@@ -315,7 +368,7 @@ export function buildDraftPrompt(params: {
   const rules = author.voiceRules?.trim() || DEFAULT_VOICE_RULES;
 
   return [
-    `按下面的写作铁律，用第一人称帮我写一篇 X 帖子或长文。`,
+    `按下面的写作铁律，用第一人称帮我写一篇深度 X 长文（长文才有流量，正文尽量扎实写透，建议 1500 到 2500 字，分 4 到 5 个有力度的大段落展开，结合搜集到的正反观点与具体场景，不要水字数，不要整齐分点排比）。`,
     "",
     `【必须严格遵守的口吻与铁律】`,
     rules,
@@ -325,22 +378,22 @@ export function buildDraftPrompt(params: {
     `方向：${angle}`,
     `形态：${modeMeta.name}`,
     "",
-    `【已核实的参考情报（只基于这些真实事实写，禁止编造未提供的体验和数字）】`,
+    `【已核实的全面情报（原文 / X 正反讨论 / Reddit / 数据视频，只基于真实事实写，禁止编造）】`,
     intel,
     "",
     `【输出格式】`,
     `严格只返回一个 JSON 对象，不要输出任何额外说明：`,
     `{`,
-    `  "titleCandidates": ["短狠准标题1", "短狠准标题2", "短狠准标题3"],`,
+    `  "titleCandidates": ["不同角度高点击标题1", "反常识标题2", "冲突感标题3", "生活影响标题4"],`,
     `  "activeTitle": "最推荐的一句主标题（禁用间隔号）",`,
     `  "intro": "第一句直接戳读者或直接下判断，禁止任何铺垫表态，短句干练",`,
     `  "sections": [`,
-    `    { "heading": "", "content": "不要整齐分点和排比，直接用自然段落和具体场景举例讲清机制和影响（每段之间留空行）", "imageCaption": "建议去哪里截真实图（不要写文字卡）" }`,
+    `    { "heading": "观点小标题（可短狠准）", "content": "深入展开这一大观点（300-500字，段间留空行，结合具体场景、正反交锋和事实依据，不要整齐排比）", "imageCaption": "建议配哪张真实截图或数据图（不要写文字卡）" }`,
     `  ],`,
     `  "cta": "一句冷静有力的结论收束，绝对不要写我打算或评论区互动提问",`,
     `  "firstReplyLinks": ["所有参考链接放这里，方便发在首评"],`,
-    `  "coverTitle": "简短封面标题（如不需要封面可留空）",`,
-    `  "coverSubtitle": ""`,
+    `  "coverTitle": "适合 5:2 封面的简短冲击大标题（15字以内）",`,
+    `  "coverSubtitle": "一句补充副标题（25字以内）"`,
     `}`,
   ].join("\n");
 }
@@ -464,9 +517,9 @@ export function compileIntelToReference(items: IntelItem[]): string {
   return selected
     .map(
       (item, idx) =>
-        `[${idx + 1}] (${item.source}) ${item.title}\n${item.snippet}${
-          item.url ? `\n出处：${item.url}` : ""
-        }`
+        `[${idx + 1}] (${item.source}${item.meta ? ` ${item.meta}` : ""}) ${
+          item.title
+        }\n${item.snippet}${item.url ? `\n出处：${item.url}` : ""}`
     )
     .join("\n\n");
 }

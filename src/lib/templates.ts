@@ -1,4 +1,7 @@
-import { getDefaultHotTopics } from "@/lib/research";
+import {
+  buildDefaultFormatSuggestions,
+  getDefaultHotTopics,
+} from "@/lib/research";
 import type { ArticleProject, ContentMode } from "@/types/workflow";
 
 export interface ContentModeMeta {
@@ -74,6 +77,7 @@ export function createSampleProject(): ArticleProject {
     hotTopics: getDefaultHotTopics(),
     selectedHotTopic: null,
     angleOptions: [],
+    formatSuggestions: buildDefaultFormatSuggestions("X-Workflow 本地长文生产工作流"),
     selectedAngle: "",
     intelItems: [],
     topicKeyword: "X-Workflow 本地长文生产工作流",
@@ -133,9 +137,11 @@ export function createSampleProject(): ArticleProject {
     ],
     cover: {
       title: "10 分钟搞定 X 测评长文",
-      subtitle: "搜热点 → 定方向 → 大范围收集消息 → 导出 Word",
+      subtitle: "搜热点 定方向 大范围收集消息 导出 Word",
       badge: "X-WORKFLOW",
-      theme: "obsidian",
+      theme: "minimal-light",
+      layout: "left-editorial",
+      font: "sans",
     },
     updatedAt: new Date().toISOString(),
   };

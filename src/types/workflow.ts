@@ -8,6 +8,15 @@ export type WorkflowStep = 1 | 2 | 3 | 4;
 
 export type TopicStage = "search" | "angle" | "format" | "research";
 
+export type TrendChannel =
+  | "all"
+  | "english"
+  | "chinese"
+  | "youtube"
+  | "reddit"
+  | "x-grok"
+  | "leaderboards";
+
 export type AIProviderId = "google" | "chatgpt" | "muse" | "grok";
 
 export type AICollabMode = "api" | "web";
@@ -40,19 +49,41 @@ export interface AuthorProfile {
 export interface HotTopic {
   id: string;
   title: string;
+  zhSummary: string;
   summary: string;
+  recommendScore: number;
   tag: string;
   source: string;
-  category?: "flash-media" | "official-labs" | "leaderboards" | "newsletters" | "chinese";
+  channel: Exclude<TrendChannel, "all">;
   url?: string;
   heat?: string;
 }
 
+export type AngleType = "praise" | "oppose" | "review" | "life";
+
 export interface AngleOption {
   id: string;
+  type: AngleType;
+  typeLabel: string;
   title: string;
   description: string;
 }
+
+export interface FormatSuggestion {
+  id: string;
+  mode: ContentMode;
+  title: string;
+  description: string;
+}
+
+export type IntelKind =
+  | "article"
+  | "x-pro"
+  | "x-con"
+  | "reddit"
+  | "video"
+  | "data"
+  | "manual";
 
 export interface IntelItem {
   id: string;
@@ -61,9 +92,13 @@ export interface IntelItem {
     | "Hacker News"
     | "GitHub"
     | "Reddit"
-    | "背景百科"
+    | "YouTube"
+    | "X 正方"
+    | "X 反方"
+    | "数据资料"
     | "网页剪藏"
     | "AI 整理";
+  kind?: IntelKind;
   title: string;
   snippet: string;
   url?: string;
@@ -88,16 +123,26 @@ export interface ArticleSection {
 }
 
 export type CoverTheme =
+  | "minimal-light"
   | "obsidian"
   | "cyber-blue"
-  | "minimal-light"
   | "sunset-grid";
+
+export type CoverLayout =
+  | "left-editorial"
+  | "center-hero"
+  | "split-card"
+  | "minimal-quote";
+
+export type CoverFont = "sans" | "serif" | "mono" | "impact";
 
 export interface CoverConfig {
   title: string;
   subtitle: string;
   badge: string;
   theme: CoverTheme;
+  layout: CoverLayout;
+  font: CoverFont;
   dataUrl?: string;
 }
 
@@ -109,6 +154,7 @@ export interface ArticleProject {
   hotTopics: HotTopic[];
   selectedHotTopic: HotTopic | null;
   angleOptions: AngleOption[];
+  formatSuggestions: FormatSuggestion[];
   selectedAngle: string;
   intelItems: IntelItem[];
   topicKeyword: string;

@@ -4,100 +4,92 @@ import { WorkflowApp } from "@/components/WorkflowApp";
 import { useSettingsStore } from "@/store/useSettingsStore";
 import { useWorkflowStore } from "@/store/useWorkflowStore";
 
-describe("WorkflowApp curated sources funnel and voice-enforced AI writer", () => {
+describe("WorkflowApp full 7-upgrade experience", () => {
   beforeEach(() => {
     localStorage.clear();
     useSettingsStore.getState().resetAllSettings();
     useWorkflowStore.getState().resetToSample();
   });
 
-  it("supports category filtering, skipping angle, and voice-sanitized AI paste-fill", () => {
+  it("walks through macro tags, 7 channels, 4 angle types, collapsible intel, and section actions", () => {
     render(<WorkflowApp />);
 
-    expect(screen.getByText("今天想抓什么热点？")).toBeInTheDocument();
-    expect(screen.getByText("快讯媒体")).toBeInTheDocument();
-    expect(screen.getByText("实验室官方")).toBeInTheDocument();
+    // Point 1 & 2: Macro tags + 7 non-overlapping channels + Chinese summary
+    expect(screen.getByText("AI 模型")).toBeInTheDocument();
+    expect(screen.getByText("时政")).toBeInTheDocument();
+    expect(screen.getByText("股市财经")).toBeInTheDocument();
+    expect(screen.getByText("英文区")).toBeInTheDocument();
     expect(screen.getByText("中文区")).toBeInTheDocument();
+    expect(screen.getByText("YouTube")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reddit" })).toBeInTheDocument();
+    expect(screen.getByText("X-Grok")).toBeInTheDocument();
 
-    // Pick a topic -> Stage 1B: Angle
+    // Pick a topic -> Point 3: 4 tailored angle types
     fireEvent.click(
-      screen.getByText(
-        "OpenAI 与 Anthropic 争夺桌面 Agent 入口 谁先把浏览器和本地文件接顺"
-      )
+      screen.getByText("Nvidia hits pause on chip shipments to Southeast Asia")
     );
-    expect(screen.getByText("你想从什么方向切入？（可选）")).toBeInTheDocument();
+    expect(screen.getByText("推荐 看好")).toBeInTheDocument();
+    expect(screen.getByText("对立 质疑")).toBeInTheDocument();
+    expect(screen.getByText("测评 对比 教程")).toBeInTheDocument();
+    expect(screen.getByText("结合生活 个人影响")).toBeInTheDocument();
 
-    // Skip writing angle -> Stage 1C: Format
-    fireEvent.click(screen.getByText("不写方向，交给 AI 决定"));
-    expect(screen.getByText("打算做成什么内容形态？")).toBeInTheDocument();
+    // Skip angle -> Format suggestions
+    fireEvent.click(screen.getByText("不写方向 交给 AI"));
+    expect(screen.getByText("热点深度长文（高流量主推）")).toBeInTheDocument();
 
-    // Pick format -> Stage 1D: Research
-    fireEvent.click(screen.getByText("行业新闻长贴"));
-    expect(screen.getByText("大范围收集消息")).toBeInTheDocument();
+    // Pick format -> Point 4: Multi-model research & collapsible intel
+    fireEvent.click(screen.getByText("热点深度长文（高流量主推）"));
+    expect(screen.getByText("多模型全面搜集资料")).toBeInTheDocument();
     expect(screen.getByText("Grok X 扒料")).toBeInTheDocument();
 
-    // Go to Step 2 AI writer
-    fireEvent.click(screen.getByText("进入 AI 写稿台"));
+    // Add manual intel -> verify it renders collapsed by default and expands on click
+    fireEvent.click(screen.getByText("手动补充"));
+    fireEvent.change(
+      screen.getByPlaceholderText("出处标题（如 X 正方/反方帖子 原文报道）"),
+      { target: { value: "反方供应链风险分析" } }
+    );
+    fireEvent.change(
+      screen.getByPlaceholderText("粘贴你核实过的事实 正反观点或数据..."),
+      { target: { value: "东南亚数据中心算力交付将推迟一个季度" } }
+    );
+    fireEvent.click(screen.getByText("加入情报库"));
+
+    expect(screen.getByText("反方供应链风险分析")).toBeInTheDocument();
     expect(
-      screen.getByText("AI 全自动写稿台（已加载你的口吻铁律）")
+      screen.queryByText("东南亚数据中心算力交付将推迟一个季度")
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("反方供应链风险分析"));
+    expect(
+      screen.getByText("东南亚数据中心算力交付将推迟一个季度")
     ).toBeInTheDocument();
 
-    // Paste AI response with forbidden middle dot & opener -> automatically sanitized
-    fireEvent.click(screen.getByText("粘贴回填"));
-    fireEvent.change(
-      screen.getByPlaceholderText("粘贴 AI 生成的 JSON 或 Markdown 全文..."),
-      {
-        target: {
-          value: JSON.stringify({
-            titleCandidates: ["先说人话：桌面 Agent · 入口变天"],
-            activeTitle: "先说人话：桌面 Agent · 入口变天",
-            intro: "不用等明年 今年浏览器和本地文件入口就会被接管",
-            sections: [
-              {
-                heading: "",
-                content: "我实测下来 真正卡脖子的不是模型智商而是权限打通",
-              },
-            ],
-            cta: "壳产品活不过这一轮",
-            firstReplyLinks: ["https://openai.com/news/"],
-          }),
-        },
-      }
-    );
-    fireEvent.click(screen.getByText("解析并填充全文"));
-
-    expect(useWorkflowStore.getState().project.activeTitle).toBe(
-      "桌面 Agent 入口变天"
-    );
-    expect(useWorkflowStore.getState().project.firstReplyLinks).toContain(
-      "https://openai.com/news/"
-    );
+    // Go to Step 2 -> Point 5: Per-section actions (续写 / 加我的观点 / 换一版 / 配图脱敏)
+    fireEvent.click(screen.getByText("带入资料 开始写稿"));
+    expect(screen.getAllByText("续写扩充").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("加我的观点").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("换一版").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("配图 / 脱敏").length).toBeGreaterThan(0);
   });
 
-  it("navigates across steps, opens live page checks, and shows Muse + pre-flight checks", () => {
+  it("renders Step 3 multi-layout/font 5:2 cover and Step 4 X Articles local asset pack", () => {
     render(<WorkflowApp />);
 
-    // Open Live Page Checks modal
-    fireEvent.click(screen.getByText("页面巡检"));
-    expect(
-      screen.getByRole("dialog", { name: "页面巡检 live_page_checks" })
-    ).toBeInTheDocument();
-    fireEvent.click(screen.getByLabelText("关闭页面巡检"));
-
-    // Step 3: Visual
+    // Point 6: Step 3 5:2 cover layouts & fonts
     fireEvent.click(screen.getByText("视觉"));
-    expect(screen.getByText("5:2 主题封面（1500 × 600）")).toBeInTheDocument();
+    expect(screen.getByText("左对齐编辑风")).toBeInTheDocument();
+    expect(screen.getByText("居中大字报")).toBeInTheDocument();
+    expect(screen.getByText("左右分栏")).toBeInTheDocument();
+    expect(screen.getByText("杂志衬线体")).toBeInTheDocument();
+    expect(screen.getByText("下载 5:2 高清封面 PNG")).toBeInTheDocument();
 
-    // Step 4: social_publishing pre-flight checks + export
+    // Point 7: Step 4 X Articles pack + pre-flight checks
     fireEvent.click(screen.getByText("导出"));
     expect(
       screen.getByText("发稿前核查（social_publishing）")
     ).toBeInTheDocument();
-    expect(screen.getByText("导出 .docx")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByText(/Google 网页版/));
     expect(
-      screen.getByRole("dialog", { name: "工作流与 API 设置" })
+      screen.getByText("一键去 X 平台写文章（解决 X 长文图片必须本地上传）")
     ).toBeInTheDocument();
+    expect(screen.getByText("复制正文并去 X 写文章")).toBeInTheDocument();
   });
 });

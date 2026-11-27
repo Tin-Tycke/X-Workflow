@@ -29,3 +29,6 @@ next-env.d.ts
 
 # vitest
 coverage/
+
+# local X publish asset packs
+/exports/

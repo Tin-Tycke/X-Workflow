@@ -112,11 +112,14 @@ export function LiveChecksModal({ open, onClose }: LiveChecksModalProps) {
     pickHotTopic({
       id: `watch-topic-${item.id}`,
       title: `${item.label} 页面动态监测`,
+      zhSummary: item.lastSnippet || `巡检监测到 ${item.url} 状态更新`,
       summary: item.lastSnippet || `巡检监测到 ${item.url} 状态更新`,
+      recommendScore: item.state === "changed" ? 95 : 85,
       tag: "页面巡检",
       source: item.label,
+      channel: "chinese",
       url: item.url,
-      heat: item.state === "changed" ? "有变化" : "巡检",
+      heat: item.state === "changed" ? "推荐 95" : "推荐 85",
     });
     setStep(1);
     onClose();

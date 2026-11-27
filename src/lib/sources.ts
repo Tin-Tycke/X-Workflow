@@ -1,3 +1,5 @@
+import type { TrendChannel } from "@/types/workflow";
+
 export type SourceCategory =
   | "flash-media"
   | "official-labs"
@@ -12,23 +14,25 @@ export interface CuratedSource {
   rssUrl?: string;
   category: SourceCategory;
   categoryLabel: string;
+  channel: Exclude<TrendChannel, "all">;
   note?: string;
 }
 
-export const SOURCE_CATEGORIES: Array<{
-  id: SourceCategory | "all";
+export const TREND_CHANNELS: Array<{
+  id: TrendChannel;
   label: string;
 }> = [
-  { id: "all", label: "全部来源" },
-  { id: "flash-media", label: "快讯媒体" },
-  { id: "official-labs", label: "实验室官方" },
-  { id: "leaderboards", label: "数据榜单" },
-  { id: "newsletters", label: "通讯聚合" },
+  { id: "all", label: "全部" },
+  { id: "english", label: "英文区" },
   { id: "chinese", label: "中文区" },
+  { id: "youtube", label: "YouTube" },
+  { id: "reddit", label: "Reddit" },
+  { id: "x-grok", label: "X-Grok" },
+  { id: "leaderboards", label: "榜单与开源" },
 ];
 
 export const CURATED_SOURCES: CuratedSource[] = [
-  // 快讯媒体
+  // 英文区 - 快讯媒体
   {
     id: "techcrunch-ai",
     name: "TechCrunch AI",
@@ -36,6 +40,7 @@ export const CURATED_SOURCES: CuratedSource[] = [
     rssUrl: "https://techcrunch.com/category/artificial-intelligence/feed/",
     category: "flash-media",
     categoryLabel: "快讯媒体",
+    channel: "english",
   },
   {
     id: "the-verge-ai",
@@ -44,6 +49,7 @@ export const CURATED_SOURCES: CuratedSource[] = [
     rssUrl: "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml",
     category: "flash-media",
     categoryLabel: "快讯媒体",
+    channel: "english",
   },
   {
     id: "ars-technica-ai",
@@ -52,6 +58,7 @@ export const CURATED_SOURCES: CuratedSource[] = [
     rssUrl: "https://feeds.arstechnica.com/arstechnica/technology-lab",
     category: "flash-media",
     categoryLabel: "快讯媒体",
+    channel: "english",
   },
   {
     id: "the-decoder",
@@ -60,6 +67,7 @@ export const CURATED_SOURCES: CuratedSource[] = [
     rssUrl: "https://the-decoder.com/feed/",
     category: "flash-media",
     categoryLabel: "快讯媒体",
+    channel: "english",
   },
   {
     id: "venturebeat-ai",
@@ -68,6 +76,7 @@ export const CURATED_SOURCES: CuratedSource[] = [
     rssUrl: "https://venturebeat.com/category/ai/feed/",
     category: "flash-media",
     categoryLabel: "快讯媒体",
+    channel: "english",
   },
   {
     id: "reuters-tech",
@@ -75,6 +84,7 @@ export const CURATED_SOURCES: CuratedSource[] = [
     url: "https://www.reuters.com/technology/",
     category: "flash-media",
     categoryLabel: "快讯媒体",
+    channel: "english",
   },
   {
     id: "the-information",
@@ -82,10 +92,11 @@ export const CURATED_SOURCES: CuratedSource[] = [
     url: "https://www.theinformation.com/",
     category: "flash-media",
     categoryLabel: "快讯媒体",
+    channel: "english",
     note: "付费墙 独家最多",
   },
 
-  // 实验室官方
+  // 英文区 - 实验室官方
   {
     id: "openai-news",
     name: "OpenAI",
@@ -93,6 +104,7 @@ export const CURATED_SOURCES: CuratedSource[] = [
     rssUrl: "https://openai.com/news/rss.xml",
     category: "official-labs",
     categoryLabel: "实验室官方",
+    channel: "english",
   },
   {
     id: "anthropic-news",
@@ -100,6 +112,7 @@ export const CURATED_SOURCES: CuratedSource[] = [
     url: "https://www.anthropic.com/news",
     category: "official-labs",
     categoryLabel: "实验室官方",
+    channel: "english",
   },
   {
     id: "deepmind-blog",
@@ -108,6 +121,7 @@ export const CURATED_SOURCES: CuratedSource[] = [
     rssUrl: "https://deepmind.google/blog/rss.xml",
     category: "official-labs",
     categoryLabel: "实验室官方",
+    channel: "english",
   },
   {
     id: "meta-ai",
@@ -115,6 +129,7 @@ export const CURATED_SOURCES: CuratedSource[] = [
     url: "https://ai.meta.com/blog/",
     category: "official-labs",
     categoryLabel: "实验室官方",
+    channel: "english",
   },
   {
     id: "mistral-news",
@@ -122,6 +137,7 @@ export const CURATED_SOURCES: CuratedSource[] = [
     url: "https://mistral.ai/news",
     category: "official-labs",
     categoryLabel: "实验室官方",
+    channel: "english",
   },
   {
     id: "xai-news",
@@ -129,15 +145,17 @@ export const CURATED_SOURCES: CuratedSource[] = [
     url: "https://x.ai/news",
     category: "official-labs",
     categoryLabel: "实验室官方",
+    channel: "x-grok",
   },
 
-  // 数据榜单
+  // 榜单与开源
   {
     id: "artificial-analysis",
     name: "Artificial Analysis",
     url: "https://artificialanalysis.ai/",
     category: "leaderboards",
     categoryLabel: "数据榜单",
+    channel: "leaderboards",
     note: "核速度与成本数字",
   },
   {
@@ -146,6 +164,7 @@ export const CURATED_SOURCES: CuratedSource[] = [
     url: "https://lmarena.ai/leaderboard",
     category: "leaderboards",
     categoryLabel: "数据榜单",
+    channel: "leaderboards",
     note: "核盲测排名",
   },
   {
@@ -154,15 +173,17 @@ export const CURATED_SOURCES: CuratedSource[] = [
     url: "https://news.ycombinator.com/",
     category: "leaderboards",
     categoryLabel: "数据榜单",
+    channel: "leaderboards",
   },
 
-  // 通讯聚合
+  // 英文区 - 通讯聚合
   {
     id: "tldr-ai",
     name: "TLDR AI",
     url: "https://tldr.tech/ai",
     category: "newsletters",
     categoryLabel: "通讯聚合",
+    channel: "english",
   },
   {
     id: "bens-bites",
@@ -171,6 +192,7 @@ export const CURATED_SOURCES: CuratedSource[] = [
     rssUrl: "https://www.bensbites.com/feed",
     category: "newsletters",
     categoryLabel: "通讯聚合",
+    channel: "english",
   },
   {
     id: "rundown-ai",
@@ -178,6 +200,7 @@ export const CURATED_SOURCES: CuratedSource[] = [
     url: "https://www.therundown.ai/",
     category: "newsletters",
     categoryLabel: "通讯聚合",
+    channel: "english",
   },
   {
     id: "import-ai",
@@ -186,6 +209,7 @@ export const CURATED_SOURCES: CuratedSource[] = [
     rssUrl: "https://importai.substack.com/feed",
     category: "newsletters",
     categoryLabel: "通讯聚合",
+    channel: "english",
   },
 
   // 中文区
@@ -196,6 +220,7 @@ export const CURATED_SOURCES: CuratedSource[] = [
     rssUrl: "https://betteropc.com/rss.xml",
     category: "chinese",
     categoryLabel: "中文区",
+    channel: "chinese",
     note: "中文一手资讯",
   },
 ];
@@ -209,4 +234,9 @@ export function getSourcesByCategory(
 ): CuratedSource[] {
   if (category === "all") return CURATED_SOURCES;
   return CURATED_SOURCES.filter((s) => s.category === category);
+}
+
+export function getSourcesByChannel(channel: TrendChannel): CuratedSource[] {
+  if (channel === "all") return CURATED_SOURCES;
+  return CURATED_SOURCES.filter((s) => s.channel === channel);
 }

@@ -1,0 +1,244 @@
+import { NextResponse } from "next/server";
+import { DEFAULT_VOICE_RULES, sanitizeVoiceText } from "@/lib/styleRules";
+import type { ProviderConfig } from "@/types/workflow";
+
+interface IdeateRequest {
+  task: "angles-and-formats" | "summarize-topics" | "section-assist";
+  provider: Pick<
+    ProviderConfig,
+    "id" | "protocol" | "apiKey" | "baseUrl" | "model"
+  >;
+  voiceRules?: string;
+  // For angles-and-formats
+  topic?: string;
+  zhSummary?: string;
+  // For summarize-topics
+  topics?: Array<{ id: string; title: string; source: string }>;
+  // For section-assist
+  action?: "continue" | "add-opinion" | "rewrite";
+  articleTitle?: string;
+  sectionHeading?: string;
+  sectionContent?: string;
+  userOpinion?: string;
+  referenceInput?: string;
+}
+
+async function callModel(
+  provider: IdeateRequest["provider"],
+  systemPrompt: string,
+  userPrompt: string
+): Promise<string> {
+  const base = provider.baseUrl.replace(/\/$/, "");
+  if (provider.protocol === "gemini") {
+    const url = `${base}/models/${encodeURIComponent(
+      provider.model
+    )}:generateContent?key=${encodeURIComponent(provider.apiKey)}`;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+        generationConfig: { temperature: 0.6 },
+      }),
+      signal: AbortSignal.timeout(35000),
+    });
+    if (!res.ok) throw new Error(`Gemini API (${res.status})`);
+    const data = (await res.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    };
+    return (
+      data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ??
+      ""
+    );
+  }
+
+  const res = await fetch(`${base}/chat/completions`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${provider.apiKey}`,
+    },
+    body: JSON.stringify({
+      model: provider.model,
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ],
+      temperature: 0.6,
+    }),
+    signal: AbortSignal.timeout(35000),
+  });
+  if (!res.ok) throw new Error(`API (${res.status})`);
+  const data = (await res.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+  return data.choices?.[0]?.message?.content ?? "";
+}
+
+function extractJson(raw: string): unknown {
+  const str =
+    raw.match(/```(?:json)?\s*([\s\S]*?)```/i)?.[1] ??
+    raw.match(/[\[{][\s\S]*[\]}]/)?.[0];
+  if (!str) return null;
+  try {
+    return JSON.parse(str);
+  } catch {
+    return null;
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const body = (await request.json()) as IdeateRequest;
+    if (!body?.provider?.apiKey?.trim()) {
+      return NextResponse.json(
+        { error: "请先在右上角设置中填写 API Key" },
+        { status: 400 }
+      );
+    }
+
+    const rules = body.voiceRules?.trim() || DEFAULT_VOICE_RULES;
+
+    if (body.task === "angles-and-formats") {
+      const prompt = [
+        `用户选定了以下选题，请严格围绕这个具体主题，量身定制 4 个切入点和 4 个内容形态（绝对不要套模板废话，禁用间隔号「·」）：`,
+        `主题：${body.topic}`,
+        body.zhSummary ? `中文大意：${body.zhSummary}` : "",
+        "",
+        `4 个切入点必须分别对应：`,
+        `1. type="praise"（夸/推荐/看好）`,
+        `2. type="oppose"（对立/质疑/泼冷水）`,
+        `3. type="review"（测评/对比/教程）`,
+        `4. type="life"（结合生活/对普通人的影响）`,
+        "",
+        `严格只返回 JSON：`,
+        `{`,
+        `  "angles": [`,
+        `    { "id": "a1", "type": "praise", "typeLabel": "推荐 看好", "title": "具体切入标题", "description": "一句说清怎么写" }`,
+        `  ],`,
+        `  "formats": [`,
+        `    { "id": "f1", "mode": "industry-news", "title": "具体形态名称", "description": "为什么适合用这种形态写这个主题" }`,
+        `  ]`,
+        `}`,
+      ].join("\n");
+
+      const raw = await callModel(
+        body.provider,
+        "你是顶级 X 爆款选题策划，禁用间隔号和 AI 腔，只返回合法 JSON。",
+        prompt
+      );
+      const parsed = extractJson(raw) as {
+        angles?: Array<{
+          id: string;
+          type: "praise" | "oppose" | "review" | "life";
+          typeLabel: string;
+          title: string;
+          description: string;
+        }>;
+        formats?: Array<{
+          id: string;
+          mode: "rewrite" | "tool-review" | "industry-news" | "agent-review";
+          title: string;
+          description: string;
+        }>;
+      } | null;
+
+      if (!parsed?.angles) {
+        return NextResponse.json(
+          { error: "AI 返回格式异常 请重试" },
+          { status: 502 }
+        );
+      }
+
+      return NextResponse.json({
+        angles: parsed.angles.map((a, i) => ({
+          ...a,
+          id: a.id || `ai-angle-${i}`,
+          title: sanitizeVoiceText(a.title),
+          description: sanitizeVoiceText(a.description),
+        })),
+        formats: (parsed.formats ?? []).map((f, i) => ({
+          ...f,
+          id: f.id || `ai-fmt-${i}`,
+          title: sanitizeVoiceText(f.title),
+          description: sanitizeVoiceText(f.description),
+        })),
+      });
+    }
+
+    if (body.task === "summarize-topics") {
+      const list = (body.topics ?? []).slice(0, 15);
+      const prompt = [
+        `请把下面这些热点标题逐条总结成一句干练的中文大意（说人话 禁用间隔号），并按在 X 平台写长文的流量潜力给出 60 到 99 的推荐分（recommendScore）：`,
+        JSON.stringify(list),
+        "",
+        `严格只返回 JSON 数组：[{"id":"...","zhSummary":"一句中文大意","recommendScore":92}]`,
+      ].join("\n");
+
+      const raw = await callModel(
+        body.provider,
+        "你是中文科技与财经编辑，只返回 JSON 数组，禁用间隔号。",
+        prompt
+      );
+      const parsed = extractJson(raw) as Array<{
+        id: string;
+        zhSummary: string;
+        recommendScore: number;
+      }> | null;
+
+      if (!Array.isArray(parsed)) {
+        return NextResponse.json(
+          { error: "总结解析失败 请重试" },
+          { status: 502 }
+        );
+      }
+      return NextResponse.json({
+        summaries: parsed.map((item) => ({
+          id: item.id,
+          zhSummary: sanitizeVoiceText(String(item.zhSummary || "")),
+          recommendScore: Number(item.recommendScore) || 80,
+        })),
+      });
+    }
+
+    if (body.task === "section-assist") {
+      const actionMap = {
+        continue:
+          "顺着当前段落继续往深处续写扩充 200 到 350 字，补充具体场景、逻辑拆解或真实影响，不要重复前文，不要整齐分点。",
+        "add-opinion": `把我的这个新观点自然揉进这一段并充分展开（约 250 到 400 字）：「${
+          body.userOpinion || ""
+        }」`,
+        rewrite:
+          "换一个更有冲击力的角度重写这一整段（300 字左右），保留事实但语气更干练犀利，不要整齐排比。",
+      };
+      const instruction = actionMap[body.action ?? "continue"];
+      const prompt = [
+        `文章主标题：${body.articleTitle || ""}`,
+        `当前段落小标题：${body.sectionHeading || ""}`,
+        `当前段落内容：\n${body.sectionContent || ""}`,
+        body.referenceInput
+          ? `参考素材：\n${body.referenceInput.slice(0, 1500)}`
+          : "",
+        "",
+        `任务：${instruction}`,
+        `只输出更新后的段落正文纯文本（段间留空行），不要加解释，不要用间隔号「·」。`,
+      ].join("\n");
+
+      const raw = await callModel(
+        body.provider,
+        `严格遵守以下口吻铁律：\n${rules}`,
+        prompt
+      );
+      const text = sanitizeVoiceText(raw);
+      return NextResponse.json({ content: text });
+    }
+
+    return NextResponse.json({ error: "不支持的任务类型" }, { status: 400 });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "AI 处理失败" },
+      { status: 500 }
+    );
+  }
+}

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { parseRssItems } from "@/lib/research";
 import { getRssSources } from "@/lib/sources";
-import type { IntelItem } from "@/types/workflow";
+import type { IntelItem, ProviderConfig } from "@/types/workflow";
 
 interface HnHit {
   objectID: string;
@@ -9,16 +9,6 @@ interface HnHit {
   url?: string;
   points?: number;
   num_comments?: number;
-  author?: string;
-}
-
-interface GithubRepo {
-  id: number;
-  full_name: string;
-  description?: string | null;
-  html_url: string;
-  stargazers_count: number;
-  language?: string | null;
 }
 
 interface RedditChild {
@@ -33,14 +23,109 @@ interface RedditChild {
   };
 }
 
-export async function POST(request: Request) {
-  let body: { query?: string; topic?: string; angle?: string } = {};
+interface ResearchBody {
+  query?: string;
+  topic?: string;
+  angle?: string;
+  models?: Array<
+    Pick<ProviderConfig, "id" | "shortName" | "protocol" | "apiKey" | "baseUrl" | "model">
+  >;
+}
+
+async function askModelForOppositionAndData(
+  provider: NonNullable<ResearchBody["models"]>[number],
+  topic: string
+): Promise<IntelItem[]> {
+  if (!provider.apiKey?.trim()) return [];
+  const prompt = [
+    `围绕「${topic}」做全面背景调研，请严格返回 JSON 数组（3 到 4 条），覆盖：1) 核心正方观点 2) 对立质疑观点 3) 关键数据或可核查事实。绝不编造链接。`,
+    `格式：[{"kind":"x-pro|x-con|data","title":"一句话标题","snippet":"具体内容与依据"}]`,
+  ].join("\n");
+
   try {
-    body = (await request.json()) as {
-      query?: string;
-      topic?: string;
-      angle?: string;
-    };
+    const base = provider.baseUrl.replace(/\/$/, "");
+    let raw = "";
+    if (provider.protocol === "gemini") {
+      const res = await fetch(
+        `${base}/models/${encodeURIComponent(
+          provider.model
+        )}:generateContent?key=${encodeURIComponent(provider.apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ text: prompt }] }],
+          }),
+          signal: AbortSignal.timeout(25000),
+        }
+      );
+      if (!res.ok) return [];
+      const d = (await res.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      };
+      raw =
+        d.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ??
+        "";
+    } else {
+      const payload: Record<string, unknown> = {
+        model: provider.model,
+        messages: [{ role: "user", content: prompt }],
+        temperature: 0.4,
+      };
+      if (provider.id === "grok") {
+        payload.search_parameters = { mode: "on", sources: [{ type: "x" }] };
+      }
+      const res = await fetch(`${base}/chat/completions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${provider.apiKey}`,
+        },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(25000),
+      });
+      if (!res.ok) return [];
+      const d = (await res.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      raw = d.choices?.[0]?.message?.content ?? "";
+    }
+
+    const jsonStr =
+      raw.match(/```(?:json)?\s*([\s\S]*?)```/i)?.[1] ??
+      raw.match(/\[[\s\S]*\]/)?.[0];
+    if (!jsonStr) return [];
+    const arr = JSON.parse(jsonStr) as Array<{
+      kind?: string;
+      title?: string;
+      snippet?: string;
+    }>;
+
+    return arr.map((row, idx) => {
+      const isCon = row.kind === "x-con";
+      const isPro = row.kind === "x-pro";
+      return {
+        id: `intel-ai-${provider.id}-${Date.now()}-${idx}`,
+        source: isCon ? "X 反方" : isPro ? "X 正方" : "数据资料",
+        kind: isCon ? "x-con" : isPro ? "x-pro" : "data",
+        title: String(row.title || `${provider.shortName} 调研要点`).replace(
+          /·/g,
+          " "
+        ),
+        snippet: String(row.snippet || "").replace(/·/g, " "),
+        meta: `${provider.shortName} 调研`,
+        selected: true,
+      } satisfies IntelItem;
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function POST(request: Request) {
+  let body: ResearchBody = {};
+  try {
+    body = (await request.json()) as ResearchBody;
   } catch {
     body = {};
   }
@@ -50,29 +135,29 @@ export async function POST(request: Request) {
   const items: IntelItem[] = [];
 
   const rssSources = getRssSources();
-
   const curatedRssPromises = rssSources.map(async (src) => {
     if (!src.rssUrl) return [] as IntelItem[];
     try {
       const res = await fetch(src.rssUrl, {
         signal: AbortSignal.timeout(4500),
-        headers: { "User-Agent": "X-Workflow/0.2" },
+        headers: { "User-Agent": "X-Workflow/0.3" },
       });
       if (!res.ok) return [] as IntelItem[];
       const xml = await res.text();
-      const parsed = parseRssItems(xml, 5);
-      return parsed
+      return parseRssItems(xml, 4)
         .filter(
           (p) =>
             p.title.toLowerCase().includes(qLower) ||
-            (p.summary ?? "").toLowerCase().includes(qLower) ||
-            qLower.split(/\s+/).some((w) => w.length > 2 && p.title.toLowerCase().includes(w))
+            qLower
+              .split(/\s+/)
+              .some((w) => w.length > 2 && p.title.toLowerCase().includes(w))
         )
         .map((p, idx) => ({
           id: `intel-rss-${src.id}-${idx}`,
           source: "新闻资讯" as const,
+          kind: "article" as const,
           title: p.title.replace(/·/g, " "),
-          snippet: (p.summary || `${src.name} 原始报道`).replace(/·/g, " "),
+          snippet: (p.summary || `${src.name} 原文报道`).replace(/·/g, " "),
           url: p.link || src.url,
           meta: src.name,
           selected: true,
@@ -82,7 +167,11 @@ export async function POST(request: Request) {
     }
   });
 
-  const [newsRes, hnResult, redditResult, ghResult, ...rssSettled] =
+  const modelPromises = (body.models ?? []).map((m) =>
+    askModelForOppositionAndData(m, searchTerm)
+  );
+
+  const [newsRes, ytRes, hnResult, redditResult, ...extraResults] =
     await Promise.allSettled([
       fetch(
         `https://news.google.com/rss/search?q=${encodeURIComponent(
@@ -90,14 +179,24 @@ export async function POST(request: Request) {
         )}&hl=en-US&gl=US&ceid=US:en`,
         {
           signal: AbortSignal.timeout(5000),
-          headers: { "User-Agent": "X-Workflow/0.2" },
+          headers: { "User-Agent": "X-Workflow/0.3" },
+        }
+      ).then((r) => (r.ok ? r.text() : "")),
+
+      fetch(
+        `https://news.google.com/rss/search?q=${encodeURIComponent(
+          `site:youtube.com ${searchTerm}`
+        )}&hl=en-US&gl=US&ceid=US:en`,
+        {
+          signal: AbortSignal.timeout(5000),
+          headers: { "User-Agent": "X-Workflow/0.3" },
         }
       ).then((r) => (r.ok ? r.text() : "")),
 
       fetch(
         `https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(
           searchTerm
-        )}&tags=story&hitsPerPage=5`,
+        )}&tags=story&hitsPerPage=4`,
         { signal: AbortSignal.timeout(5000) }
       ).then((r) => (r.ok ? r.json() : null)),
 
@@ -107,45 +206,45 @@ export async function POST(request: Request) {
         )}&sort=relevance&limit=4`,
         {
           signal: AbortSignal.timeout(5000),
-          headers: { "User-Agent": "X-Workflow/0.2" },
-        }
-      ).then((r) => (r.ok ? r.json() : null)),
-
-      fetch(
-        `https://api.github.com/search/repositories?q=${encodeURIComponent(
-          searchTerm
-        )}&sort=stars&order=desc&per_page=3`,
-        {
-          signal: AbortSignal.timeout(5000),
-          headers: {
-            Accept: "application/vnd.github+json",
-            "User-Agent": "X-Workflow-Local-App",
-          },
+          headers: { "User-Agent": "X-Workflow/0.3" },
         }
       ).then((r) => (r.ok ? r.json() : null)),
 
       ...curatedRssPromises,
+      ...modelPromises,
     ]);
 
-  for (const r of rssSettled) {
+  for (const r of extraResults) {
     if (r.status === "fulfilled" && r.value.length > 0) {
       items.push(...r.value);
     }
   }
 
   if (newsRes.status === "fulfilled" && newsRes.value) {
-    const rssItems = parseRssItems(newsRes.value, 6);
-    for (let i = 0; i < rssItems.length; i++) {
-      const n = rssItems[i];
+    for (const [i, n] of parseRssItems(newsRes.value, 5).entries()) {
       items.push({
         id: `intel-gnews-${i}-${Date.now()}`,
         source: "新闻资讯",
+        kind: "article",
         title: n.title.replace(/·/g, " "),
-        snippet: n.source
-          ? `媒体报道 ${n.source} ${n.pubDate ? n.pubDate.slice(0, 16) : ""}`
-          : "公开新闻报道",
+        snippet: n.source ? `原文出处 ${n.source}` : "公开新闻报道",
         url: n.link,
-        meta: n.source || "Google News",
+        meta: n.source || "原文报道",
+        selected: true,
+      });
+    }
+  }
+
+  if (ytRes.status === "fulfilled" && ytRes.value) {
+    for (const [i, v] of parseRssItems(ytRes.value, 3).entries()) {
+      items.push({
+        id: `intel-yt-${i}-${Date.now()}`,
+        source: "YouTube",
+        kind: "video",
+        title: v.title.replace(/·/g, " "),
+        snippet: "YouTube 相关视频解说与画面素材",
+        url: v.link,
+        meta: "视频材料",
         selected: true,
       });
     }
@@ -157,8 +256,9 @@ export async function POST(request: Request) {
       items.push({
         id: `intel-hn-${hit.objectID}`,
         source: "Hacker News",
+        kind: "data",
         title: hit.title.replace(/·/g, " "),
-        snippet: `Hacker News ${hit.points ?? 0} 分 ${hit.num_comments ?? 0} 讨论`,
+        snippet: `Hacker News ${hit.points ?? 0} 分 ${hit.num_comments ?? 0} 条评论`,
         url:
           hit.url || `https://news.ycombinator.com/item?id=${hit.objectID}`,
         meta: `${hit.points ?? 0} pts`,
@@ -173,29 +273,13 @@ export async function POST(request: Request) {
       items.push({
         id: `intel-rd-${post.id}`,
         source: "Reddit",
+        kind: "reddit",
         title: post.title.replace(/·/g, " "),
         snippet:
-          (post.selftext || "").slice(0, 140).trim().replace(/·/g, " ") ||
+          (post.selftext || "").slice(0, 180).trim().replace(/·/g, " ") ||
           `${post.subreddit_name_prefixed} ${post.score} 赞 ${post.num_comments} 评论`,
         url: `https://www.reddit.com${post.permalink}`,
         meta: post.subreddit_name_prefixed,
-        selected: true,
-      });
-    }
-  }
-
-  if (ghResult.status === "fulfilled" && ghResult.value?.items) {
-    for (const repo of ghResult.value.items as GithubRepo[]) {
-      items.push({
-        id: `intel-gh-${repo.id}`,
-        source: "GitHub",
-        title: repo.full_name,
-        snippet: (
-          repo.description ||
-          `GitHub 开源项目 ${repo.language ?? ""}`
-        ).replace(/·/g, " "),
-        url: repo.html_url,
-        meta: `★ ${repo.stargazers_count.toLocaleString()}`,
         selected: true,
       });
     }
@@ -205,9 +289,9 @@ export async function POST(request: Request) {
     items.push({
       id: `intel-fallback-${Date.now()}`,
       source: "AI 整理",
-      title: `「${searchTerm}」核查入口`,
-      snippet:
-        "当前未从公开 RSS 直接匹配到条目，可点击下方官方信源或复制 Prompt 给 Grok / Gemini 核查原始出处。",
+      kind: "article",
+      title: `「${searchTerm}」核查线索`,
+      snippet: "未从公开源直接匹配，可点击「Grok X 扒料」或复制 Prompt 给 AI 搜集正反讨论。",
       selected: true,
     });
   }
@@ -215,6 +299,6 @@ export async function POST(request: Request) {
   return NextResponse.json({
     query: searchTerm,
     count: items.length,
-    items: items.slice(0, 20),
+    items: items.slice(0, 24),
   });
 }
