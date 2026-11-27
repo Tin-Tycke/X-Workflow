@@ -7,6 +7,11 @@ import {
   getDefaultHotTopics,
   type GeneratedDraftPayload,
 } from "@/lib/research";
+import {
+  convertToSimplified,
+  convertToTraditional,
+  type TargetAudience,
+} from "@/lib/scriptConvert";
 import { createSampleProject, getContentModeMeta } from "@/lib/templates";
 import type {
   AngleOption,
@@ -25,6 +30,8 @@ export interface WorkflowState {
   currentStep: WorkflowStep;
   project: ArticleProject;
   setStep: (step: WorkflowStep) => void;
+  setTargetAudience: (audience: TargetAudience) => void;
+  convertProjectScript: (target: "zh-CN" | "zh-TW") => void;
   setTopicStage: (stage: TopicStage) => void;
   setSearchQuery: (query: string) => void;
   setHotTopics: (topics: HotTopic[]) => void;
@@ -72,6 +79,44 @@ export const useWorkflowStore = create<WorkflowState>()(
       project: createSampleProject(),
 
       setStep: (currentStep) => set({ currentStep }),
+
+      setTargetAudience: (targetAudience) =>
+        set((state) => ({
+          project: {
+            ...state.project,
+            targetAudience,
+            updatedAt: nowIso(),
+          },
+        })),
+
+      convertProjectScript: (target) =>
+        set((state) => {
+          const fn =
+            target === "zh-TW" ? convertToTraditional : convertToSimplified;
+          return {
+            project: {
+              ...state.project,
+              targetAudience: target,
+              activeTitle: fn(state.project.activeTitle),
+              titleCandidates: state.project.titleCandidates.map(fn),
+              intro: fn(state.project.intro),
+              sections: state.project.sections.map((s) => ({
+                ...s,
+                heading: fn(s.heading),
+                content: fn(s.content),
+                imageCaption: s.imageCaption ? fn(s.imageCaption) : undefined,
+              })),
+              cta: fn(state.project.cta),
+              cover: {
+                ...state.project.cover,
+                title: fn(state.project.cover.title),
+                subtitle: fn(state.project.cover.subtitle),
+                badge: fn(state.project.cover.badge),
+              },
+              updatedAt: nowIso(),
+            },
+          };
+        }),
 
       setTopicStage: (topicStage) =>
         set((state) => ({
@@ -405,6 +450,7 @@ export const useWorkflowStore = create<WorkflowState>()(
           project: {
             id: `proj-${Date.now()}`,
             mode,
+            targetAudience: "zh-CN",
             topicStage: "search",
             searchQuery: "",
             hotTopics: getDefaultHotTopics(),

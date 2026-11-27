@@ -3,7 +3,11 @@ import { DEFAULT_VOICE_RULES, sanitizeVoiceText } from "@/lib/styleRules";
 import type { ProviderConfig } from "@/types/workflow";
 
 interface IdeateRequest {
-  task: "angles-and-formats" | "summarize-topics" | "section-assist";
+  task:
+    | "angles-and-formats"
+    | "summarize-topics"
+    | "section-assist"
+    | "localize-article";
   provider: Pick<
     ProviderConfig,
     "id" | "protocol" | "apiKey" | "baseUrl" | "model"
@@ -21,6 +25,14 @@ interface IdeateRequest {
   sectionContent?: string;
   userOpinion?: string;
   referenceInput?: string;
+  // For localize-article
+  targetLanguage?: "zh-CN" | "zh-TW" | "en";
+  articlePayload?: {
+    activeTitle: string;
+    intro: string;
+    sections: Array<{ heading: string; content: string; imageCaption?: string }>;
+    cta: string;
+  };
 }
 
 async function callModel(
@@ -232,6 +244,63 @@ export async function POST(request: Request) {
       );
       const text = sanitizeVoiceText(raw);
       return NextResponse.json({ content: text });
+    }
+
+    if (body.task === "localize-article" && body.articlePayload) {
+      const targetDesc =
+        body.targetLanguage === "en"
+          ? "idiomatic, punchy English for X (Twitter) English tech/finance readers (short sentences, strong opinion, zero AI fluff)"
+          : body.targetLanguage === "zh-TW"
+          ? "地道繁體中文（符合台灣/香港科技圈常用術語與閱讀習慣，禁用間隔號「·」）"
+          : "地道简体中文（干练短句，禁用间隔号「·」）";
+
+      const prompt = [
+        `请将以下文章完整改写/转换为：${targetDesc}。`,
+        `保持原观点锋利度与信息密度，不要加铺垫和互动式结尾。`,
+        "",
+        JSON.stringify(body.articlePayload),
+        "",
+        `严格只返回同结构 JSON：{"activeTitle":"...","intro":"...","sections":[{"heading":"...","content":"...","imageCaption":"..."}],"cta":"..."}`,
+      ].join("\n");
+
+      const raw = await callModel(
+        body.provider,
+        `你是跨语区 X 爆款改写编辑。${rules}`,
+        prompt
+      );
+      const parsed = extractJson(raw) as {
+        activeTitle?: string;
+        intro?: string;
+        sections?: Array<{
+          heading: string;
+          content: string;
+          imageCaption?: string;
+        }>;
+        cta?: string;
+      } | null;
+
+      if (!parsed?.activeTitle) {
+        return NextResponse.json(
+          { error: "跨区转换解析失败 请重试" },
+          { status: 502 }
+        );
+      }
+
+      return NextResponse.json({
+        localized: {
+          titleCandidates: [sanitizeVoiceText(parsed.activeTitle)],
+          activeTitle: sanitizeVoiceText(parsed.activeTitle),
+          intro: sanitizeVoiceText(parsed.intro || ""),
+          sections: (parsed.sections ?? []).map((s) => ({
+            heading: sanitizeVoiceText(s.heading || ""),
+            content: sanitizeVoiceText(s.content || ""),
+            imageCaption: s.imageCaption
+              ? sanitizeVoiceText(s.imageCaption)
+              : undefined,
+          })),
+          cta: sanitizeVoiceText(parsed.cta || ""),
+        },
+      });
     }
 
     return NextResponse.json({ error: "不支持的任务类型" }, { status: 400 });

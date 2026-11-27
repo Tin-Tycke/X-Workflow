@@ -29,6 +29,11 @@ import {
   TREND_CHANNELS,
   getSourcesByChannel,
 } from "@/lib/sources";
+import {
+  TARGET_AUDIENCES,
+  getAudienceMeta,
+  type TargetAudience,
+} from "@/lib/scriptConvert";
 import { getContentModeMeta } from "@/lib/templates";
 import { useSettingsStore } from "@/store/useSettingsStore";
 import { useWorkflowStore } from "@/store/useWorkflowStore";
@@ -48,6 +53,7 @@ interface StepTopicProps {
 export function StepTopic({ onOpenSettings }: StepTopicProps) {
   const {
     project,
+    setTargetAudience,
     setTopicStage,
     setSearchQuery,
     setHotTopics,
@@ -109,6 +115,14 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
       : buildDefaultFormatSuggestions(
           project.selectedHotTopic?.title || project.topicKeyword
         );
+
+  const audienceMeta = getAudienceMeta(project.targetAudience ?? "zh-CN");
+
+  const handleSelectAudience = (audience: TargetAudience) => {
+    setTargetAudience(audience);
+    const meta = getAudienceMeta(audience);
+    void handleSearchTrends(undefined, meta.preferredSourceChannel);
+  };
 
   const handleSearchTrends = async (
     queryOverride?: string,
@@ -468,6 +482,35 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
             </h2>
             <p className="text-xs text-zinc-500">
               按推荐度从高到低排列 自动附中文大意 选中后由 AI 定制切入点与全面搜集
+            </p>
+          </div>
+
+          {/* Target Audience Info-Gap Switcher */}
+          <div className="space-y-2 rounded-2xl border border-zinc-200/80 bg-zinc-50/70 p-3.5 text-center">
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <span className="text-xs font-medium text-zinc-500">
+                目标发布受众：
+              </span>
+              {TARGET_AUDIENCES.map((aud) => {
+                const active = (project.targetAudience ?? "zh-CN") === aud.id;
+                return (
+                  <button
+                    key={aud.id}
+                    type="button"
+                    onClick={() => handleSelectAudience(aud.id)}
+                    className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                      active
+                        ? "bg-indigo-600 text-white shadow-xs"
+                        : "border border-zinc-200 bg-white text-zinc-600 hover:border-indigo-300 hover:text-indigo-700"
+                    }`}
+                  >
+                    {aud.label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[11px] text-zinc-500">
+              {audienceMeta.strategyHint}
             </p>
           </div>
 

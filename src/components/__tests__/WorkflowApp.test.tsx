@@ -86,11 +86,16 @@ describe("WorkflowApp full 7-upgrade experience", () => {
     expect(screen.getByText("纯 AI 画面（不叠加文字）")).toBeInTheDocument();
     expect(screen.getByText("下载 5:2 高清封面 PNG")).toBeInTheDocument();
 
-    // Point 7: Step 4 X Articles pack + pre-flight checks
+    // Point 7: Step 4 X Articles pack + 简/繁/EN conversion + pre-flight checks
     fireEvent.click(screen.getByText("导出"));
     expect(
       screen.getByText("发稿前核查（social_publishing）")
     ).toBeInTheDocument();
+    expect(
+      screen.getByText("面向不同区用户：简 / 繁 / 英文一键转换")
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByText("即时转繁体"));
+    expect(screen.getByText("全文与封面文字已即时转为繁体中文")).toBeInTheDocument();
     expect(
       screen.getByText("一键去 X 平台写文章（解决 X 长文图片必须本地上传）")
     ).toBeInTheDocument();

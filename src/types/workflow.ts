@@ -153,6 +153,7 @@ export interface CoverConfig {
 export interface ArticleProject {
   id: string;
   mode: ContentMode;
+  targetAudience: "zh-CN" | "zh-TW" | "en";
   topicStage: TopicStage;
   searchQuery: string;
   hotTopics: HotTopic[];

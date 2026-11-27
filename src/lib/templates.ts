@@ -72,6 +72,7 @@ export function createSampleProject(): ArticleProject {
   return {
     id: "sample-tool-review",
     mode: "tool-review",
+    targetAudience: "zh-CN",
     topicStage: "search",
     searchQuery: "",
     hotTopics: getDefaultHotTopics(),

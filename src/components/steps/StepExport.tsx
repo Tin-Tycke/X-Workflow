@@ -9,25 +9,41 @@ import {
   ExternalLink,
   FileDown,
   FolderDown,
+  Languages,
   Link2,
   Loader2,
   Wand2,
 } from "lucide-react";
 import { exportToDocxBlob, exportToMarkdown } from "@/lib/exporter";
+import { validateProviderConfig } from "@/lib/providers";
 import { formatXPostBody, runPublishChecks } from "@/lib/publishing";
+import type { GeneratedDraftPayload } from "@/lib/research";
 import { sanitizeVoiceText } from "@/lib/styleRules";
 import { useSettingsStore } from "@/store/useSettingsStore";
 import { useWorkflowStore } from "@/store/useWorkflowStore";
 
 export function StepExport() {
-  const { project, setActiveTitle, setIntro, setCta, updateSection } =
-    useWorkflowStore();
-  const { author } = useSettingsStore();
+  const {
+    project,
+    setActiveTitle,
+    setIntro,
+    setCta,
+    updateSection,
+    convertProjectScript,
+    applyGeneratedDraft,
+    setStep,
+  } = useWorkflowStore();
+  const { author, collabMode, activeProvider, providers } = useSettingsStore();
+  const currentProvider = providers[activeProvider];
+  const isApiReady =
+    collabMode === "api" && validateProviderConfig(currentProvider).valid;
 
   const [copiedBody, setCopiedBody] = useState(false);
   const [copiedLinks, setCopiedLinks] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [packing, setPacking] = useState(false);
+  const [localizing, setLocalizing] = useState(false);
+  const [localizeNotice, setLocalizeNotice] = useState<string | null>(null);
   const [packResult, setPackResult] = useState<{
     dir?: string;
     files?: string[];
@@ -56,6 +72,66 @@ export function StepExport() {
         heading: sanitizeVoiceText(sec.heading),
         content: sanitizeVoiceText(sec.content),
       });
+    }
+  };
+
+  const handleAiLocalize = async (targetLanguage: "zh-CN" | "zh-TW" | "en") => {
+    setLocalizeNotice(null);
+    if (!isApiReady) {
+      setLocalizeNotice(
+        "AI 地道改写需要配置 API Key（简繁即时转换无需 API，可直接点左侧按钮）"
+      );
+      return;
+    }
+    setLocalizing(true);
+    try {
+      const res = await fetch("/api/ai/ideate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          task: "localize-article",
+          targetLanguage,
+          provider: {
+            id: currentProvider.id,
+            protocol: currentProvider.protocol,
+            apiKey: currentProvider.apiKey,
+            baseUrl: currentProvider.baseUrl,
+            model: currentProvider.model,
+          },
+          voiceRules: author.voiceRules,
+          articlePayload: {
+            activeTitle: project.activeTitle,
+            intro: project.intro,
+            sections: project.sections.map((s) => ({
+              heading: s.heading,
+              content: s.content,
+              imageCaption: s.imageCaption,
+            })),
+            cta: project.cta,
+          },
+        }),
+      });
+      const data = (await res.json()) as {
+        localized?: GeneratedDraftPayload;
+        error?: string;
+      };
+      if (!res.ok || !data.localized) {
+        setLocalizeNotice(data.error || "跨区转换失败");
+        return;
+      }
+      applyGeneratedDraft(data.localized);
+      setStep(4);
+      setLocalizeNotice(
+        `已完成 AI 跨区地道转换（${
+          targetLanguage === "en"
+            ? "英文区"
+            : targetLanguage === "zh-TW"
+            ? "港台繁体"
+            : "简体中文"
+        }）`
+      );
+    } finally {
+      setLocalizing(false);
     }
   };
 
@@ -201,6 +277,69 @@ export function StepExport() {
             </div>
           ))}
         </div>
+      </section>
+
+      {/* Cross-Region Script & Language Conversion */}
+      <section className="space-y-3 rounded-2xl border border-zinc-200 bg-white p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Languages className="h-4 w-4 text-indigo-600" />
+            <div>
+              <h3 className="text-sm font-semibold text-zinc-900">
+                面向不同区用户：简 / 繁 / 英文一键转换
+              </h3>
+              <p className="text-xs text-zinc-500">
+                简繁切换毫秒级离线完成 也可调用 AI 做地道英文区或港台用语改写
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                convertProjectScript("zh-CN");
+                setLocalizeNotice("全文与封面文字已即时转为简体中文");
+              }}
+              className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
+            >
+              即时转简体
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                convertProjectScript("zh-TW");
+                setLocalizeNotice("全文与封面文字已即时转为繁体中文");
+              }}
+              className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
+            >
+              即时转繁体
+            </button>
+            <button
+              type="button"
+              disabled={localizing}
+              onClick={() => void handleAiLocalize("zh-TW")}
+              className="rounded-lg border border-indigo-200 bg-indigo-50/70 px-3 py-1.5 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-50"
+            >
+              AI 港台繁体润色
+            </button>
+            <button
+              type="button"
+              disabled={localizing}
+              onClick={() => void handleAiLocalize("en")}
+              className="inline-flex items-center gap-1 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-zinc-800 disabled:opacity-50"
+            >
+              {localizing && <Loader2 className="h-3 w-3 animate-spin" />}
+              AI 地道转英文区
+            </button>
+          </div>
+        </div>
+
+        {localizeNotice && (
+          <div className="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-700">
+            {localizeNotice}
+          </div>
+        )}
       </section>
 
       {/* One-Click Go to X Articles + Local Image Pack (Solves X image paste limitation) */}
