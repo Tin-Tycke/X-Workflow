@@ -6,6 +6,8 @@ export type ContentMode =
 
 export type WorkflowStep = 1 | 2 | 3 | 4;
 
+export type TopicStage = "search" | "angle" | "format" | "research";
+
 export type AIProviderId = "google" | "chatgpt" | "muse" | "grok";
 
 export type AICollabMode = "api" | "web";
@@ -32,6 +34,32 @@ export interface AuthorProfile {
   persona: string;
   styleReference: string;
   defaultLanguage: "zh-CN" | "en";
+}
+
+export interface HotTopic {
+  id: string;
+  title: string;
+  summary: string;
+  tag: string;
+  source: string;
+  url?: string;
+  heat?: string;
+}
+
+export interface AngleOption {
+  id: string;
+  title: string;
+  description: string;
+}
+
+export interface IntelItem {
+  id: string;
+  source: "Hacker News" | "GitHub" | "Reddit" | "网页剪藏" | "AI 整理";
+  title: string;
+  snippet: string;
+  url?: string;
+  meta?: string;
+  selected: boolean;
 }
 
 export interface TopicCandidate {
@@ -67,6 +95,13 @@ export interface CoverConfig {
 export interface ArticleProject {
   id: string;
   mode: ContentMode;
+  topicStage: TopicStage;
+  searchQuery: string;
+  hotTopics: HotTopic[];
+  selectedHotTopic: HotTopic | null;
+  angleOptions: AngleOption[];
+  selectedAngle: string;
+  intelItems: IntelItem[];
   topicKeyword: string;
   referenceInput: string;
   angleInput: string;

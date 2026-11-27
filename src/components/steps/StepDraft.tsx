@@ -16,6 +16,18 @@ export function StepDraft() {
 
   return (
     <div className="space-y-10">
+      {/* Collected Intel Reference (collapsible) */}
+      {project.referenceInput.trim() && (
+        <details className="rounded-xl border border-zinc-800/80 bg-zinc-900/30 px-4 py-3 text-xs text-zinc-400">
+          <summary className="cursor-pointer font-medium text-zinc-300 select-none">
+            已带入的情报与参考素材（点击展开 / 收起）
+          </summary>
+          <pre className="mt-3 max-h-48 overflow-auto whitespace-pre-wrap font-sans leading-relaxed text-zinc-400">
+            {project.referenceInput}
+          </pre>
+        </details>
+      )}
+
       {/* Title */}
       <section className="space-y-3">
         <label className="block text-xs text-zinc-400">主标题</label>

@@ -1,11 +1,19 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import {
+  buildAngleOptions,
+  compileIntelToReference,
+  getDefaultHotTopics,
+} from "@/lib/research";
 import { createSampleProject, getContentModeMeta } from "@/lib/templates";
 import type {
   ArticleProject,
   ArticleSection,
   ContentMode,
   CoverConfig,
+  HotTopic,
+  IntelItem,
+  TopicStage,
   WorkflowStep,
 } from "@/types/workflow";
 
@@ -13,9 +21,21 @@ export interface WorkflowState {
   currentStep: WorkflowStep;
   project: ArticleProject;
   setStep: (step: WorkflowStep) => void;
+  setTopicStage: (stage: TopicStage) => void;
+  setSearchQuery: (query: string) => void;
+  setHotTopics: (topics: HotTopic[]) => void;
+  pickHotTopic: (topic: HotTopic) => void;
+  pickAngle: (angle: string) => void;
+  pickFormat: (mode: ContentMode) => void;
+  setIntelItems: (items: IntelItem[]) => void;
+  toggleIntelItem: (id: string) => void;
+  addManualIntel: (title: string, snippet: string, url?: string) => void;
+  commitIntelAndStartDraft: () => void;
   setMode: (mode: ContentMode) => void;
   updateBrief: (
-    patch: Partial<Pick<ArticleProject, "topicKeyword" | "referenceInput" | "angleInput">>
+    patch: Partial<
+      Pick<ArticleProject, "topicKeyword" | "referenceInput" | "angleInput">
+    >
   ) => void;
   selectTopic: (topicId: string) => void;
   setActiveTitle: (title: string) => void;
@@ -40,6 +60,134 @@ export const useWorkflowStore = create<WorkflowState>()(
       project: createSampleProject(),
 
       setStep: (currentStep) => set({ currentStep }),
+
+      setTopicStage: (topicStage) =>
+        set((state) => ({
+          project: {
+            ...state.project,
+            topicStage,
+            updatedAt: nowIso(),
+          },
+        })),
+
+      setSearchQuery: (searchQuery) =>
+        set((state) => ({
+          project: {
+            ...state.project,
+            searchQuery,
+            updatedAt: nowIso(),
+          },
+        })),
+
+      setHotTopics: (hotTopics) =>
+        set((state) => ({
+          project: {
+            ...state.project,
+            hotTopics,
+            updatedAt: nowIso(),
+          },
+        })),
+
+      pickHotTopic: (topic) =>
+        set((state) => ({
+          project: {
+            ...state.project,
+            selectedHotTopic: topic,
+            topicKeyword: topic.title,
+            angleOptions: buildAngleOptions(topic.title),
+            topicStage: "angle",
+            updatedAt: nowIso(),
+          },
+        })),
+
+      pickAngle: (angle) =>
+        set((state) => ({
+          project: {
+            ...state.project,
+            selectedAngle: angle,
+            angleInput: angle,
+            topicStage: "format",
+            updatedAt: nowIso(),
+          },
+        })),
+
+      pickFormat: (mode) =>
+        set((state) => {
+          const meta = getContentModeMeta(mode);
+          const topicTitle =
+            state.project.selectedHotTopic?.title || state.project.topicKeyword;
+          return {
+            project: {
+              ...state.project,
+              mode,
+              activeTitle: topicTitle || state.project.activeTitle,
+              cover: {
+                ...state.project.cover,
+                title: topicTitle || state.project.cover.title,
+                subtitle: state.project.selectedAngle || state.project.cover.subtitle,
+              },
+              sections: meta.defaultSections.map((s, idx) => ({
+                id: `sec-${idx + 1}`,
+                heading: s.heading,
+                content: "",
+              })),
+              topicStage: "research",
+              updatedAt: nowIso(),
+            },
+          };
+        }),
+
+      setIntelItems: (intelItems) =>
+        set((state) => ({
+          project: {
+            ...state.project,
+            intelItems,
+            updatedAt: nowIso(),
+          },
+        })),
+
+      toggleIntelItem: (id) =>
+        set((state) => ({
+          project: {
+            ...state.project,
+            intelItems: state.project.intelItems.map((item) =>
+              item.id === id ? { ...item, selected: !item.selected } : item
+            ),
+            updatedAt: nowIso(),
+          },
+        })),
+
+      addManualIntel: (title, snippet, url) =>
+        set((state) => ({
+          project: {
+            ...state.project,
+            intelItems: [
+              {
+                id: `intel-manual-${Date.now()}`,
+                source: "网页剪藏",
+                title: title.trim() || "手动补充情报",
+                snippet: snippet.trim(),
+                url: url?.trim() || undefined,
+                selected: true,
+              },
+              ...state.project.intelItems,
+            ],
+            updatedAt: nowIso(),
+          },
+        })),
+
+      commitIntelAndStartDraft: () =>
+        set((state) => {
+          const compiled = compileIntelToReference(state.project.intelItems);
+          return {
+            currentStep: 2,
+            project: {
+              ...state.project,
+              referenceInput: compiled || state.project.referenceInput,
+              updatedAt: nowIso(),
+            },
+          };
+        }),
 
       setMode: (mode) =>
         set((state) => ({
@@ -132,7 +280,9 @@ export const useWorkflowStore = create<WorkflowState>()(
         set((state) => ({
           project: {
             ...state.project,
-            sections: state.project.sections.filter((section) => section.id !== id),
+            sections: state.project.sections.filter(
+              (section) => section.id !== id
+            ),
             updatedAt: nowIso(),
           },
         })),
@@ -162,6 +312,13 @@ export const useWorkflowStore = create<WorkflowState>()(
           project: {
             id: `proj-${Date.now()}`,
             mode,
+            topicStage: "search",
+            searchQuery: "",
+            hotTopics: getDefaultHotTopics(),
+            selectedHotTopic: null,
+            angleOptions: [],
+            selectedAngle: "",
+            intelItems: [],
             topicKeyword: "",
             referenceInput: "",
             angleInput: "",
@@ -188,7 +345,7 @@ export const useWorkflowStore = create<WorkflowState>()(
       },
     }),
     {
-      name: "x-workflow-project-v1",
+      name: "x-workflow-project-v2",
     }
   )
 );
