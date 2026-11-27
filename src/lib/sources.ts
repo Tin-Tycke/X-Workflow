@@ -148,7 +148,7 @@ export const CURATED_SOURCES: CuratedSource[] = [
     channel: "x-grok",
   },
 
-  // 榜单与开源
+  // 榜单与开源 / 论文一手源
   {
     id: "artificial-analysis",
     name: "Artificial Analysis",
@@ -156,7 +156,7 @@ export const CURATED_SOURCES: CuratedSource[] = [
     category: "leaderboards",
     categoryLabel: "数据榜单",
     channel: "leaderboards",
-    note: "核速度与成本数字",
+    note: "质量速度价格横向比",
   },
   {
     id: "lmarena",
@@ -165,7 +165,35 @@ export const CURATED_SOURCES: CuratedSource[] = [
     category: "leaderboards",
     categoryLabel: "数据榜单",
     channel: "leaderboards",
-    note: "核盲测排名",
+    note: "大模型真人盲测竞技场",
+  },
+  {
+    id: "huggingface-papers",
+    name: "Hugging Face Papers",
+    url: "https://huggingface.co/papers",
+    category: "leaderboards",
+    categoryLabel: "论文与榜单",
+    channel: "leaderboards",
+    note: "社区每日票选热门 AI 论文",
+  },
+  {
+    id: "alphaxiv",
+    name: "alphaXiv",
+    url: "https://www.alphaxiv.org/",
+    category: "leaderboards",
+    categoryLabel: "论文与榜单",
+    channel: "leaderboards",
+    note: "论文评论区 看同行质疑与补充",
+  },
+  {
+    id: "arxiv-cs-ai",
+    name: "arXiv cs.AI",
+    url: "https://arxiv.org/list/cs.AI/recent",
+    rssUrl: "https://rss.arxiv.org/rss/cs.AI",
+    category: "leaderboards",
+    categoryLabel: "论文与榜单",
+    channel: "leaderboards",
+    note: "最原始一手 AI 论文源",
   },
   {
     id: "hacker-news",
@@ -175,8 +203,36 @@ export const CURATED_SOURCES: CuratedSource[] = [
     categoryLabel: "数据榜单",
     channel: "leaderboards",
   },
+  {
+    id: "horizon-github",
+    name: "Horizon (GitHub)",
+    url: "https://github.com/Thysrael/Horizon",
+    category: "leaderboards",
+    categoryLabel: "开源情报",
+    channel: "leaderboards",
+    note: "开源 AI 资讯聚合项目",
+  },
 
   // 英文区 - 通讯聚合
+  {
+    id: "smol-ai-news",
+    name: "AI News (smol.ai)",
+    url: "https://news.smol.ai/",
+    rssUrl: "https://news.smol.ai/rss.xml",
+    category: "newsletters",
+    categoryLabel: "通讯聚合",
+    channel: "english",
+    note: "每日社区产品与论文汇总",
+  },
+  {
+    id: "the-batch",
+    name: "The Batch (DeepLearning.AI)",
+    url: "https://www.deeplearning.ai/the-batch/",
+    category: "newsletters",
+    categoryLabel: "通讯聚合",
+    channel: "english",
+    note: "吴恩达团队 AI 周报与趋势判断",
+  },
   {
     id: "tldr-ai",
     name: "TLDR AI",
