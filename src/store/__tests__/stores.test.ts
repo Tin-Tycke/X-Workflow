@@ -1,0 +1,64 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { useSettingsStore } from "@/store/useSettingsStore";
+import { useWorkflowStore } from "@/store/useWorkflowStore";
+
+describe("Zustand stores", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    useSettingsStore.getState().resetAllSettings();
+    useWorkflowStore.getState().resetToSample();
+  });
+
+  it("switches AI collab mode and updates provider settings", () => {
+    const store = useSettingsStore.getState();
+    expect(store.collabMode).toBe("web");
+    expect(store.activeProvider).toBe("google");
+
+    store.setCollabMode("api");
+    store.setActiveProvider("grok");
+    store.updateProvider("grok", {
+      apiKey: "xai-test-key-123456",
+      model: "grok-3-mini",
+    });
+
+    const next = useSettingsStore.getState();
+    expect(next.collabMode).toBe("api");
+    expect(next.activeProvider).toBe("grok");
+    expect(next.providers.grok.apiKey).toBe("xai-test-key-123456");
+    expect(next.providers.grok.model).toBe("grok-3-mini");
+
+    next.resetProvider("grok");
+    expect(useSettingsStore.getState().providers.grok.apiKey).toBe("");
+    expect(useSettingsStore.getState().providers.grok.model).toBe("grok-3");
+  });
+
+  it("manages workflow steps, sections, and blank project creation", () => {
+    const wf = useWorkflowStore.getState();
+    expect(wf.currentStep).toBe(1);
+    const initialCount = wf.project.sections.length;
+
+    wf.setStep(2);
+    wf.addSection();
+    expect(useWorkflowStore.getState().currentStep).toBe(2);
+    expect(useWorkflowStore.getState().project.sections.length).toBe(
+      initialCount + 1
+    );
+
+    const addedId = useWorkflowStore.getState().project.sections.at(-1)!.id;
+    wf.updateSection(addedId, { heading: "新增测试章节", content: "测试正文" });
+    expect(
+      useWorkflowStore.getState().project.sections.find((s) => s.id === addedId)
+        ?.heading
+    ).toBe("新增测试章节");
+
+    wf.removeSection(addedId);
+    expect(useWorkflowStore.getState().project.sections.length).toBe(
+      initialCount
+    );
+
+    wf.createBlankProject("agent-review");
+    const blank = useWorkflowStore.getState().project;
+    expect(blank.mode).toBe("agent-review");
+    expect(blank.sections.length).toBe(3);
+  });
+});
