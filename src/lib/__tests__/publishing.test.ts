@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildChineseExportDirName,
   formatFigureFileStem,
   formatFigureMarker,
   formatXArticleBodyOnly,
@@ -71,6 +72,12 @@ describe("social_publishing pre-flight checks", () => {
     project.firstReplyLinks = picked;
     expect(formatXArticleBodyOnly(project)).toContain("参考出处");
     expect(formatXArticleHtml(project)).toContain("<h2>参考出处</h2>");
+
+    const dirName = buildChineseExportDirName(
+      "谷歌质谱AI：如何改写药物研发？",
+      new Date(2026, 10, 28, 12, 45)
+    );
+    expect(dirName).toBe("2026-11-28_1245_谷歌质谱AI：如何改写药物研发？");
   });
 
   it("inserts （图一）（图二） markers right below sections that have images and matches local filenames", () => {

@@ -2,7 +2,12 @@ import { execFile } from "child_process";
 import { mkdir, writeFile } from "fs/promises";
 import path from "path";
 import { NextResponse } from "next/server";
-import { formatFigureFileStem, parseDataUrlImage } from "@/lib/publishing";
+import {
+  buildChineseExportDirName,
+  formatFigureFileStem,
+  parseDataUrlImage,
+} from "@/lib/publishing";
+import { needsChineseTranslation, translateSingleToZh } from "@/lib/topicSummary";
 
 interface ExportAssetsBody {
   title: string;
@@ -27,11 +32,11 @@ function decodeBase64Image(
 export async function POST(request: Request) {
   try {
     const body = (await request.json()) as ExportAssetsBody;
-    const slugBase = (body.title || "x-article")
-      .replace(/[\\/:*?"<>|\s]+/g, "-")
-      .slice(0, 32);
-    const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-    const dirName = `${stamp}-${slugBase || "article"}`;
+    const rawTitle = (body.title || "未命名文章").trim();
+    const chineseTitle = needsChineseTranslation(rawTitle)
+      ? (await translateSingleToZh(rawTitle, 2200)) || rawTitle
+      : rawTitle;
+    const dirName = buildChineseExportDirName(chineseTitle);
     const exportDir = path.join(process.cwd(), "exports", dirName);
 
     await mkdir(exportDir, { recursive: true });
@@ -39,19 +44,19 @@ export async function POST(request: Request) {
     const savedFiles: string[] = [];
 
     await writeFile(
-      path.join(exportDir, "00-article-body.txt"),
+      path.join(exportDir, "正文全文.txt"),
       body.bodyText || "",
       "utf-8"
     );
-    savedFiles.push("00-article-body.txt");
+    savedFiles.push("正文全文.txt");
 
     if (body.firstReplyLinks?.length > 0) {
       await writeFile(
-        path.join(exportDir, "00-first-reply-links.txt"),
-        body.firstReplyLinks.join("\n"),
+        path.join(exportDir, "关键参考链接.txt"),
+        body.firstReplyLinks.slice(0, 3).join("\n"),
         "utf-8"
       );
-      savedFiles.push("00-first-reply-links.txt");
+      savedFiles.push("关键参考链接.txt");
     }
 
     if (body.coverDataUrl) {

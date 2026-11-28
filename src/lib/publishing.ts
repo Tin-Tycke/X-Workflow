@@ -31,6 +31,27 @@ export function formatFigureFileStem(figNumber: number): string {
   return `${num}-图${label}`;
 }
 
+/**
+ * Builds a clean, human-friendly Chinese folder name under exports/
+ * e.g. "2026-11-28_1245_谷歌质谱AI解析分子结构"
+ */
+export function buildChineseExportDirName(
+  title: string,
+  now: Date = new Date()
+): string {
+  const yyyy = now.getFullYear();
+  const mm = String(now.getMonth() + 1).padStart(2, "0");
+  const dd = String(now.getDate()).padStart(2, "0");
+  const hh = String(now.getHours()).padStart(2, "0");
+  const min = String(now.getMinutes()).padStart(2, "0");
+  const cleaned = (title || "未命名文章")
+    .replace(/[\\/:*?"<>|·\r\n]+/g, " ")
+    .replace(/\s+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 26);
+  return `${yyyy}-${mm}-${dd}_${hh}${min}_${cleaned || "未命名文章"}`;
+}
+
 export function parseDataUrlImage(
   dataUrl: string
 ): { base64: string; ext: "png" | "jpg" | "webp" } | null {
