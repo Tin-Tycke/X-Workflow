@@ -16,6 +16,21 @@ export interface PublishCheckReport {
   items: PublishCheckItem[];
 }
 
+const CN_NUMS = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九", "十"];
+
+export function formatFigureMarker(figNumber: number): string {
+  const label =
+    figNumber >= 1 && figNumber <= 10 ? CN_NUMS[figNumber] : String(figNumber);
+  return `（图${label}）`;
+}
+
+export function formatFigureFileStem(figNumber: number): string {
+  const num = String(figNumber).padStart(2, "0");
+  const label =
+    figNumber >= 1 && figNumber <= 10 ? CN_NUMS[figNumber] : String(figNumber);
+  return `${num}-图${label}`;
+}
+
 export function formatXPostBody(project: ArticleProject): string {
   const parts: string[] = [];
   if (project.activeTitle.trim()) {
@@ -24,10 +39,14 @@ export function formatXPostBody(project: ArticleProject): string {
   if (project.intro.trim()) {
     parts.push(project.intro.trim());
   }
+  let figCounter = 0;
   for (const sec of project.sections) {
-    const block = [sec.heading.trim(), sec.content.trim()]
-      .filter(Boolean)
-      .join("\n");
+    const lines = [sec.heading.trim(), sec.content.trim()].filter(Boolean);
+    if (sec.imageDataUrl) {
+      figCounter += 1;
+      lines.push(formatFigureMarker(figCounter));
+    }
+    const block = lines.join("\n");
     if (block) parts.push(block);
   }
   if (project.cta.trim()) {
@@ -41,12 +60,17 @@ export function formatXArticleBodyOnly(project: ArticleProject): string {
   if (project.intro.trim()) {
     parts.push(project.intro.trim());
   }
+  let figCounter = 0;
   for (const sec of project.sections) {
     if (sec.heading.trim()) {
       parts.push(sec.heading.trim());
     }
     if (sec.content.trim()) {
       parts.push(sec.content.trim());
+    }
+    if (sec.imageDataUrl) {
+      figCounter += 1;
+      parts.push(formatFigureMarker(figCounter));
     }
   }
   if (project.cta.trim()) {
@@ -79,12 +103,17 @@ export function formatXArticleHtml(project: ArticleProject): string {
     pushParagraphs(project.intro);
   }
 
+  let figCounter = 0;
   for (const sec of project.sections) {
     if (sec.heading.trim()) {
       blocks.push(`<h2>${escapeHtml(sec.heading.trim())}</h2>`);
     }
     if (sec.content.trim()) {
       pushParagraphs(sec.content);
+    }
+    if (sec.imageDataUrl) {
+      figCounter += 1;
+      blocks.push(`<p>${escapeHtml(formatFigureMarker(figCounter))}</p>`);
     }
   }
 

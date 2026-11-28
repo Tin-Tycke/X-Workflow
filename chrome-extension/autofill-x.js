@@ -178,36 +178,10 @@
     const existing = document.getElementById("x-workflow-autofill-bar");
     if (existing) existing.remove();
 
-    const sectionImages = Array.isArray(payload.sectionImages)
-      ? payload.sectionImages
-      : [];
-
     const bar = document.createElement("div");
     bar.id = "x-workflow-autofill-bar";
     bar.style.cssText =
-      "position:fixed;bottom:20px;right:20px;z-index:99999;background:#ffffff;border:1px solid #e4e4e7;border-radius:14px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,0.14);font-family:-apple-system,sans-serif;font-size:12px;color:#18181b;display:flex;flex-direction:column;gap:8px;max-width:330px;";
-
-    const imagesHtml =
-      sectionImages.length > 0
-        ? `
-      <div style="border-top:1px solid #f4f4f5;padding-top:8px;display:flex;flex-direction:column;gap:6px;">
-        <div style="font-size:11px;color:#52525b;font-weight:600;">正文配图（只复制到剪贴板，不碰顶部 5:2 封面）</div>
-        <div style="display:flex;flex-direction:column;gap:4px;max-height:150px;overflow:auto;">
-          ${sectionImages
-            .map(
-              (img, i) => `
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;background:#fafafa;border:1px solid #f4f4f5;border-radius:8px;padding:4px 8px;">
-              <span style="font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">图 ${
-                i + 1
-              } ${img.heading || ""}</span>
-              <button data-copy-img="${i}" style="background:#4f46e5;color:#fff;border:none;border-radius:6px;padding:3px 8px;cursor:pointer;font-size:10px;font-weight:600;">复制图片</button>
-              <button data-dl-img="${i}" style="background:#fff;color:#52525b;border:1px solid #e4e4e7;border-radius:6px;padding:3px 6px;cursor:pointer;font-size:10px;">下载</button>
-            </div>`
-            )
-            .join("")}
-        </div>
-      </div>`
-        : "";
+      "position:fixed;bottom:20px;right:20px;z-index:99999;background:#ffffff;border:1px solid #e4e4e7;border-radius:14px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,0.14);font-family:-apple-system,sans-serif;font-size:12px;color:#18181b;display:flex;flex-direction:column;gap:8px;max-width:320px;";
 
     bar.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
@@ -224,7 +198,9 @@
             : ""
         }
       </div>
-      ${imagesHtml}
+      <div style="font-size:11px;color:#52525b;line-height:1.45;background:#fafafa;border:1px solid #f4f4f5;border-radius:8px;padding:6px 8px;">
+        所有配图已自动保存到本地 Finder 文件夹，按正文里的「（图一）」「（图二）」标记手动上传即可。
+      </div>
       <div id="xwf-status" style="font-size:11px;color:#71717a;">准备中...</div>
     `;
 
@@ -271,37 +247,11 @@
         if (ok) {
           statusEl.textContent = "已上传 5:2 封面 ✓";
         } else {
-          downloadDataUrl(payload.coverDataUrl, "00-cover-5x2.png");
-          statusEl.textContent = "已下载 00-cover-5x2.png，点顶部灰框上传即可";
+          downloadDataUrl(payload.coverDataUrl, "00-封面-5比2.png");
+          statusEl.textContent = "已下载 00-封面-5比2.png，点顶部灰框上传即可";
         }
       };
     }
-
-    bar.querySelectorAll("[data-copy-img]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const idx = Number(btn.getAttribute("data-copy-img"));
-        const img = sectionImages[idx];
-        if (!img?.dataUrl) return;
-        const res = await copyImageToClipboardOnly(
-          img.dataUrl,
-          `0${idx + 1}-section-image.png`
-        );
-        statusEl.textContent =
-          res.method === "clipboard"
-            ? `图 ${idx + 1} 已复制到剪贴板！点正文光标处按 Cmd+V（不会碰顶部封面）`
-            : `已下载图 ${idx + 1}，请在正文点「插入→媒体」上传`;
-      });
-    });
-
-    bar.querySelectorAll("[data-dl-img]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const idx = Number(btn.getAttribute("data-dl-img"));
-        const img = sectionImages[idx];
-        if (!img?.dataUrl) return;
-        downloadDataUrl(img.dataUrl, `0${idx + 1}-section-image.png`);
-        statusEl.textContent = `已下载图 ${idx + 1} 到「下载」文件夹`;
-      });
-    });
 
     if (shouldAutoRun) {
       // Wait up to 6 seconds for X's React editor to finish mounting, then fill strictly ONCE

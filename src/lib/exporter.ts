@@ -7,6 +7,7 @@ import {
   Paragraph,
   TextRun,
 } from "docx";
+import { formatFigureMarker } from "@/lib/publishing";
 import type { ArticleProject } from "@/types/workflow";
 
 export function exportToMarkdown(
@@ -26,6 +27,7 @@ export function exportToMarkdown(
     lines.push("");
   }
 
+  let figCounter = 0;
   for (const section of project.sections) {
     if (section.heading.trim()) {
       lines.push(`## ${section.heading.trim()}`);
@@ -33,6 +35,11 @@ export function exportToMarkdown(
     }
     if (section.content.trim()) {
       lines.push(section.content.trim());
+      lines.push("");
+    }
+    if (section.imageDataUrl) {
+      figCounter += 1;
+      lines.push(formatFigureMarker(figCounter));
       lines.push("");
     }
     if (section.imageCaption?.trim()) {

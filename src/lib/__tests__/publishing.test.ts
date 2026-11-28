@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  formatFigureFileStem,
+  formatFigureMarker,
   formatXArticleBodyOnly,
   formatXArticleHtml,
   formatXPostBody,
@@ -40,5 +42,30 @@ describe("social_publishing pre-flight checks", () => {
     expect(
       report.items.find((i) => i.id === "links-in-first-reply")?.passed
     ).toBe(false);
+  });
+
+  it("inserts （图一）（图二） markers right below sections that have images and matches local filenames", () => {
+    const project = createSampleProject();
+    const dummyPng = "data:image/png;base64,iVBORw0KGgo=";
+    project.sections[0].imageDataUrl = dummyPng;
+    project.sections[2].imageDataUrl = dummyPng;
+
+    expect(formatFigureMarker(1)).toBe("（图一）");
+    expect(formatFigureMarker(2)).toBe("（图二）");
+    expect(formatFigureFileStem(1)).toBe("01-图一");
+    expect(formatFigureFileStem(2)).toBe("02-图二");
+
+    const plain = formatXArticleBodyOnly(project);
+    const html = formatXArticleHtml(project);
+    const post = formatXPostBody(project);
+
+    expect(plain).toContain(`${project.sections[0].content.trim()}\n\n（图一）`);
+    expect(plain).toContain(`${project.sections[2].content.trim()}\n\n（图二）`);
+    expect(plain).not.toContain("（图三）");
+
+    expect(html).toContain("<p>（图一）</p>");
+    expect(html).toContain("<p>（图二）</p>");
+    expect(post).toContain("（图一）");
+    expect(post).toContain("（图二）");
   });
 });

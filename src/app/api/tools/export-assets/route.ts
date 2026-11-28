@@ -2,6 +2,7 @@ import { execFile } from "child_process";
 import { mkdir, writeFile } from "fs/promises";
 import path from "path";
 import { NextResponse } from "next/server";
+import { formatFigureFileStem } from "@/lib/publishing";
 
 interface ExportAssetsBody {
   title: string;
@@ -51,16 +52,17 @@ export async function POST(request: Request) {
     if (body.coverDataUrl) {
       const buf = decodeBase64Image(body.coverDataUrl);
       if (buf) {
-        await writeFile(path.join(exportDir, "00-cover-5x2.png"), buf);
-        savedFiles.push("00-cover-5x2.png");
+        await writeFile(path.join(exportDir, "00-封面-5比2.png"), buf);
+        savedFiles.push("00-封面-5比2.png");
       }
     }
 
+    let figCounter = 0;
     for (const img of body.sectionImages ?? []) {
       const buf = decodeBase64Image(img.dataUrl);
       if (!buf) continue;
-      const num = String(img.index + 1).padStart(2, "0");
-      const filename = `${num}-section-image.png`;
+      figCounter += 1;
+      const filename = `${formatFigureFileStem(figCounter)}.png`;
       await writeFile(path.join(exportDir, filename), buf);
       savedFiles.push(filename);
     }

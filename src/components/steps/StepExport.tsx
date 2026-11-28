@@ -18,6 +18,8 @@ import {
 import { exportToDocxBlob, exportToMarkdown } from "@/lib/exporter";
 import { validateProviderConfig } from "@/lib/providers";
 import {
+  formatFigureFileStem,
+  formatFigureMarker,
   formatXArticleBodyOnly,
   formatXArticleHtml,
   formatXPostBody,
@@ -201,7 +203,12 @@ export function StepExport() {
   };
 
   const handleCopyAndOpenXArticles = async () => {
-    // 1. Push structured payload to local Chrome extension if installed
+    const coverDataUrl = project.cover.dataUrl || project.cover.aiBgDataUrl;
+    // 1. Automatically save cover + all section images locally & open Finder so user can drag them to （图一）（图二） positions
+    if (coverDataUrl || attachedImages.length > 0) {
+      void handleExportLocalAssetPack();
+    }
+    // 2. Push structured payload (title + H2 body with （图一） markers + optional cover) to local Chrome extension
     window.postMessage(
       {
         type: "X_WORKFLOW_PUSH_TO_X",
@@ -209,15 +216,14 @@ export function StepExport() {
           title: project.activeTitle.trim(),
           bodyHtml: xBodyHtml,
           bodyPlain: xBodyOnly,
-          coverDataUrl: project.cover.dataUrl || project.cover.aiBgDataUrl,
-          sectionImages: attachedImages,
+          coverDataUrl,
         },
       },
       "*"
     );
-    // 2. Also copy Rich-Text HTML (with H2 headings + paragraphs) to clipboard
+    // 3. Also copy Rich-Text HTML (with H2 headings + （图一） markers) to clipboard
     await copyRichArticleBody();
-    // 3. Open X Articles composer
+    // 4. Open X Articles composer
     window.open(
       "https://x.com/compose/articles",
       "_blank",
@@ -510,16 +516,16 @@ export function StepExport() {
               {(project.cover.dataUrl || project.cover.aiBgDataUrl) && (
                 <a
                   href={project.cover.dataUrl || project.cover.aiBgDataUrl}
-                  download="00-cover-5x2.png"
+                  download="00-封面-5比2.png"
                   className="group flex flex-col items-center gap-1 rounded-lg border border-zinc-200 p-1.5 transition hover:border-indigo-400"
                 >
                   <img
                     src={project.cover.dataUrl || project.cover.aiBgDataUrl}
-                    alt="00 5:2 封面"
+                    alt="00 封面 5:2"
                     className="h-12 w-24 rounded object-cover"
                   />
                   <span className="text-[10px] text-zinc-600 group-hover:text-indigo-700">
-                    00 5:2 封面 ↓
+                    00 封面 5:2 ↓
                   </span>
                 </a>
               )}
@@ -527,16 +533,16 @@ export function StepExport() {
                 <a
                   key={img.index}
                   href={img.dataUrl}
-                  download={`0${i + 1}-section-image.png`}
+                  download={`${formatFigureFileStem(i + 1)}.png`}
                   className="group flex flex-col items-center gap-1 rounded-lg border border-zinc-200 p-1.5 transition hover:border-indigo-400"
                 >
                   <img
                     src={img.dataUrl}
-                    alt={`图 ${i + 1}`}
+                    alt={formatFigureMarker(i + 1)}
                     className="h-12 w-20 rounded object-cover"
                   />
                   <span className="max-w-[84px] truncate text-[10px] text-zinc-600 group-hover:text-indigo-700">
-                    图 {i + 1} ↓
+                    {formatFigureMarker(i + 1)} ↓
                   </span>
                 </a>
               ))}
