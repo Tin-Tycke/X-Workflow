@@ -622,9 +622,18 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
                       {topic.title}
                     </span>
                   </div>
-                  <p className="text-xs leading-relaxed text-zinc-600">
-                    {topic.zhSummary || topic.summary}
-                  </p>
+                  {(() => {
+                    const rawSummary = (topic.zhSummary || topic.summary || "").trim();
+                    const cleaned = rawSummary.includes("可点「AI 总结中文与打分」")
+                      ? ""
+                      : rawSummary;
+                    if (!cleaned || cleaned === topic.title.trim()) return null;
+                    return (
+                      <p className="text-xs leading-relaxed text-zinc-600">
+                        {cleaned}
+                      </p>
+                    );
+                  })()}
                 </button>
 
                 <div className="flex shrink-0 flex-col items-end gap-2">

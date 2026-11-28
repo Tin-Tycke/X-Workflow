@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { getDefaultHotTopics, parseRssItems } from "@/lib/research";
 import { getRssSources } from "@/lib/sources";
+import {
+  buildCleanFallbackSummary,
+  needsChineseTranslation,
+  translateSingleToZh,
+} from "@/lib/topicSummary";
 import type { HotTopic, TrendChannel } from "@/types/workflow";
 
 interface HnHit {
@@ -23,12 +28,8 @@ interface RedditChild {
   };
 }
 
-function buildFallbackZhSummary(title: string, source: string, summary?: string): string {
-  const hasChinese = /[\u4e00-\u9fa5]/.test(title);
-  if (hasChinese) {
-    return (summary && /[\u4e00-\u9fa5]/.test(summary) ? summary : `来自 ${source} 的热门动态，点击选用可展开正反观点与深度搜集`).replace(/·/g, " ");
-  }
-  return `英文一手热点（${source}）：涉及「${title.slice(0, 48)}」，可点「AI 总结中文与打分」自动生成中文大意或直接选用深挖`.replace(/·/g, " ");
+function buildFallbackZhSummary(title: string, _source: string, summary?: string): string {
+  return buildCleanFallbackSummary(title, summary);
 }
 
 export async function GET(request: Request) {
@@ -175,8 +176,8 @@ export async function GET(request: Request) {
         return {
           id: `zh-news-${idx}-${Date.now()}`,
           title: cleanTitle,
-          zhSummary: `中文热点快讯（${item.source || "新闻"}）：${cleanTitle}`,
-          summary: item.source ? `出处 ${item.source}` : "中文最新报道",
+          zhSummary: buildCleanFallbackSummary(cleanTitle, item.summary),
+          summary: item.source ? `${item.source}` : "中文报道",
           recommendScore: score,
           tag: query || "中文区",
           source: item.source || "中文快讯",
@@ -267,10 +268,26 @@ export async function GET(request: Request) {
 
   combined.sort((a, b) => b.recommendScore - a.recommendScore);
 
+  // Translate English topic summaries/titles into concise Chinese gist in parallel (no boilerplate instructions)
+  const enriched = await Promise.all(
+    combined.map(async (item) => {
+      const candidateText = item.zhSummary || item.title;
+      if (!needsChineseTranslation(candidateText)) {
+        return item;
+      }
+      const translated = await translateSingleToZh(item.title);
+      if (!translated) return item;
+      return {
+        ...item,
+        zhSummary: translated,
+      };
+    })
+  );
+
   return NextResponse.json({
     query,
     channel,
     liveCount: liveTopics.length,
-    topics: combined,
+    topics: enriched,
   });
 }
