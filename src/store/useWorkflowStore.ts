@@ -1,5 +1,6 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
+import { idbStorage } from "@/lib/idbStorage";
 import {
   buildAngleOptions,
   buildAutoFilledDraft,
@@ -539,6 +540,7 @@ export const useWorkflowStore = create<WorkflowState>()(
     }),
     {
       name: "x-workflow-project-v2",
+      storage: createJSONStorage(() => idbStorage),
     }
   )
 );

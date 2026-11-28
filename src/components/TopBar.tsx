@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { Activity, RotateCcw, Settings } from "lucide-react";
 import { validateProviderConfig } from "@/lib/providers";
 import { useSettingsStore } from "@/store/useSettingsStore";
@@ -15,10 +16,22 @@ export function TopBar({ onOpenSettings, onOpenLiveChecks }: TopBarProps) {
   const { collabMode, activeProvider, providers } = useSettingsStore();
   const resetToSample = useWorkflowStore((s) => s.resetToSample);
   const watchItems = useWatchlistStore((s) => s.items);
+  const [confirmingReset, setConfirmingReset] = useState(false);
+
+  useEffect(() => {
+    if (!confirmingReset) return;
+    const timer = setTimeout(() => setConfirmingReset(false), 4000);
+    return () => clearTimeout(timer);
+  }, [confirmingReset]);
 
   const currentProvider = providers[activeProvider];
   const isApiReady = validateProviderConfig(currentProvider).valid;
   const hasWatchChanges = watchItems.some((i) => i.state === "changed");
+
+  const handleConfirmReset = () => {
+    resetToSample();
+    setConfirmingReset(false);
+  };
 
   return (
     <header className="sticky top-0 z-30 border-b border-zinc-200/80 bg-white/85 backdrop-blur-md">
@@ -43,15 +56,35 @@ export function TopBar({ onOpenSettings, onOpenLiveChecks }: TopBarProps) {
             )}
           </button>
 
-          <button
-            type="button"
-            onClick={resetToSample}
-            title="重置为初始状态"
-            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">重置</span>
-          </button>
+          {confirmingReset ? (
+            <div className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2 py-1 text-xs">
+              <span className="text-red-700">清空当前稿？</span>
+              <button
+                type="button"
+                onClick={handleConfirmReset}
+                className="rounded bg-red-600 px-2 py-0.5 font-medium text-white transition hover:bg-red-700"
+              >
+                确认
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmingReset(false)}
+                className="rounded px-1.5 py-0.5 text-zinc-600 transition hover:bg-red-100"
+              >
+                取消
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmingReset(true)}
+              title="重置为初始状态"
+              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">重置</span>
+            </button>
+          )}
 
           <button
             type="button"

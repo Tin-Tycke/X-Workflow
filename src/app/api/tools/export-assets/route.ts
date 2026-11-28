@@ -2,7 +2,7 @@ import { execFile } from "child_process";
 import { mkdir, writeFile } from "fs/promises";
 import path from "path";
 import { NextResponse } from "next/server";
-import { formatFigureFileStem } from "@/lib/publishing";
+import { formatFigureFileStem, parseDataUrlImage } from "@/lib/publishing";
 
 interface ExportAssetsBody {
   title: string;
@@ -13,10 +13,15 @@ interface ExportAssetsBody {
   openInFinder?: boolean;
 }
 
-function decodeBase64Image(dataUrl: string): Buffer | null {
-  const match = dataUrl.match(/^data:image\/(png|jpeg|jpg|webp);base64,(.+)$/);
-  if (!match) return null;
-  return Buffer.from(match[2], "base64");
+function decodeBase64Image(
+  dataUrl: string
+): { buffer: Buffer; ext: "png" | "jpg" | "webp" } | null {
+  const parsed = parseDataUrlImage(dataUrl);
+  if (!parsed) return null;
+  return {
+    buffer: Buffer.from(parsed.base64, "base64"),
+    ext: parsed.ext,
+  };
 }
 
 export async function POST(request: Request) {
@@ -50,20 +55,21 @@ export async function POST(request: Request) {
     }
 
     if (body.coverDataUrl) {
-      const buf = decodeBase64Image(body.coverDataUrl);
-      if (buf) {
-        await writeFile(path.join(exportDir, "00-封面-5比2.png"), buf);
-        savedFiles.push("00-封面-5比2.png");
+      const decoded = decodeBase64Image(body.coverDataUrl);
+      if (decoded) {
+        const coverName = `00-封面-5比2.${decoded.ext}`;
+        await writeFile(path.join(exportDir, coverName), decoded.buffer);
+        savedFiles.push(coverName);
       }
     }
 
     let figCounter = 0;
     for (const img of body.sectionImages ?? []) {
-      const buf = decodeBase64Image(img.dataUrl);
-      if (!buf) continue;
+      const decoded = decodeBase64Image(img.dataUrl);
+      if (!decoded) continue;
       figCounter += 1;
-      const filename = `${formatFigureFileStem(figCounter)}.png`;
-      await writeFile(path.join(exportDir, filename), buf);
+      const filename = `${formatFigureFileStem(figCounter)}.${decoded.ext}`;
+      await writeFile(path.join(exportDir, filename), decoded.buffer);
       savedFiles.push(filename);
     }
 

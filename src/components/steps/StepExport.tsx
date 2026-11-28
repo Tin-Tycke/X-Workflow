@@ -202,28 +202,51 @@ export function StepExport() {
     await copyRichArticleBody();
   };
 
+  const pushPayloadToExtensionAndWait = (payload: {
+    title: string;
+    bodyHtml: string;
+    bodyPlain: string;
+    coverDataUrl?: string;
+    firstReplyLinks?: string[];
+  }) => {
+    return new Promise<boolean>((resolve) => {
+      let settled = false;
+      const done = (saved: boolean) => {
+        if (settled) return;
+        settled = true;
+        window.removeEventListener("message", onSaved);
+        clearTimeout(timer);
+        resolve(saved);
+      };
+      const onSaved = (event: MessageEvent) => {
+        if (event.data?.type === "X_WORKFLOW_PUSH_SAVED") {
+          done(true);
+        }
+      };
+      const timer = setTimeout(() => done(false), 500);
+      window.addEventListener("message", onSaved);
+      window.postMessage({ type: "X_WORKFLOW_PUSH_TO_X", payload }, "*");
+    });
+  };
+
   const handleCopyAndOpenXArticles = async () => {
     const coverDataUrl = project.cover.dataUrl || project.cover.aiBgDataUrl;
     // 1. Automatically save cover + all section images locally & open Finder so user can drag them to （图一）（图二） positions
     if (coverDataUrl || attachedImages.length > 0) {
       void handleExportLocalAssetPack();
     }
-    // 2. Push structured payload (title + H2 body with （图一） markers + optional cover) to local Chrome extension
-    window.postMessage(
-      {
-        type: "X_WORKFLOW_PUSH_TO_X",
-        payload: {
-          title: project.activeTitle.trim(),
-          bodyHtml: xBodyHtml,
-          bodyPlain: xBodyOnly,
-          coverDataUrl,
-        },
-      },
-      "*"
-    );
-    // 3. Also copy Rich-Text HTML (with H2 headings + （图一） markers) to clipboard
-    await copyRichArticleBody();
-    // 4. Open X Articles composer
+    // 2. Push structured payload to Chrome extension and wait for storage ack (with 500ms fallback) in parallel with clipboard copy
+    await Promise.all([
+      pushPayloadToExtensionAndWait({
+        title: project.activeTitle.trim(),
+        bodyHtml: xBodyHtml,
+        bodyPlain: xBodyOnly,
+        coverDataUrl,
+        firstReplyLinks: project.firstReplyLinks ?? [],
+      }),
+      copyRichArticleBody(),
+    ]);
+    // 3. Open X Articles composer after storage write is confirmed
     window.open(
       "https://x.com/compose/articles",
       "_blank",

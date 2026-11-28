@@ -31,6 +31,21 @@ export function formatFigureFileStem(figNumber: number): string {
   return `${num}-图${label}`;
 }
 
+export function parseDataUrlImage(
+  dataUrl: string
+): { base64: string; ext: "png" | "jpg" | "webp" } | null {
+  const match = dataUrl.match(/^data:image\/(png|jpeg|jpg|webp);base64,(.+)$/i);
+  if (!match) return null;
+  const rawType = match[1].toLowerCase();
+  const ext: "png" | "jpg" | "webp" =
+    rawType === "jpeg" || rawType === "jpg"
+      ? "jpg"
+      : rawType === "webp"
+      ? "webp"
+      : "png";
+  return { base64: match[2], ext };
+}
+
 export function formatXPostBody(project: ArticleProject): string {
   const parts: string[] = [];
   if (project.activeTitle.trim()) {
