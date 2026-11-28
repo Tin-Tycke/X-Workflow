@@ -1,8 +1,8 @@
 // Runs on https://x.com/compose/articles* to auto-fill Title, 5:2 Top Cover, Rich-Text H2 Body, and Body Images
 (function () {
-  let hasAutoFilledThisPage = false;
+  let hasAutoFilledThisSession = false;
 
-  function dataUrlToFile(dataUrl, filename) {
+  function dataUrlToBlob(dataUrl) {
     const arr = dataUrl.split(",");
     const mimeMatch = arr[0].match(/:(.*?);/);
     const mime = mimeMatch ? mimeMatch[1] : "image/png";
@@ -12,7 +12,12 @@
     while (n--) {
       u8arr[n] = bstr.charCodeAt(n);
     }
-    return new File([u8arr], filename, { type: mime });
+    return new Blob([u8arr], { type: mime });
+  }
+
+  function dataUrlToFile(dataUrl, filename) {
+    const blob = dataUrlToBlob(dataUrl);
+    return new File([blob], filename, { type: blob.type });
   }
 
   function downloadDataUrl(dataUrl, filename) {
@@ -122,7 +127,6 @@
     const inputs = Array.from(
       document.querySelectorAll('input[type="file"][accept*="image"]')
     );
-    // Top 5:2 cover input is typically the first file input on the page
     const target = inputs[0];
     if (!target) return false;
     const file = dataUrlToFile(coverDataUrl, "00-cover-5x2.png");
@@ -133,45 +137,58 @@
     return true;
   }
 
-  function insertImageIntoBodyAtCursor(dataUrl, filename) {
-    const editor = findBodyEditor();
+  async function insertBodyImage(dataUrl, filename) {
     const file = dataUrlToFile(dataUrl, filename);
 
-    // 1. Try pasting image File directly at current cursor in X Articles body
-    if (editor) {
-      editor.focus();
-      const dt = new DataTransfer();
-      dt.items.add(file);
-      const pasteEvent = new ClipboardEvent("paste", {
-        bubbles: true,
-        cancelable: true,
-        clipboardData: dt,
-      });
-      editor.dispatchEvent(pasteEvent);
-
-      // 2. Also try drop event in case Draft.js listens to drop for media files
-      const dropEvent = new DragEvent("drop", {
-        bubbles: true,
-        cancelable: true,
-        dataTransfer: dt,
-      });
-      editor.dispatchEvent(dropEvent);
-      return true;
-    }
-
-    // 3. Fallback: if a secondary file input (from Insert -> Media) is mounted, populate it
+    // 1. If a dedicated media <input type="file"> (2nd input, opened via Insert -> Media) exists, inject directly!
     const inputs = Array.from(
       document.querySelectorAll('input[type="file"][accept*="image"]')
     );
-    const mediaInput = inputs.length > 1 ? inputs[inputs.length - 1] : null;
-    if (mediaInput) {
+    if (inputs.length > 1) {
+      const mediaInput = inputs[inputs.length - 1];
       const dt = new DataTransfer();
       dt.items.add(file);
       mediaInput.files = dt.files;
       mediaInput.dispatchEvent(new Event("change", { bubbles: true }));
-      return true;
+      return { method: "input", ok: true };
     }
-    return false;
+
+    // 2. Write the REAL PNG image to the OS clipboard so user can press Cmd+V at cursor in X Articles!
+    try {
+      const blob = dataUrlToBlob(dataUrl);
+      const pngBlob =
+        blob.type === "image/png" ? blob : await convertBlobToPng(blob);
+      await navigator.clipboard.write([
+        new ClipboardItem({ "image/png": pngBlob }),
+      ]);
+      const editor = findBodyEditor();
+      if (editor) editor.focus();
+      return { method: "clipboard", ok: true };
+    } catch {
+      downloadDataUrl(dataUrl, filename);
+      return { method: "download", ok: true };
+    }
+  }
+
+  function convertBlobToPng(blob) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      const url = URL.createObjectURL(blob);
+      img.onload = () => {
+        const c = document.createElement("canvas");
+        c.width = img.naturalWidth || 800;
+        c.height = img.naturalHeight || 450;
+        const ctx = c.getContext("2d");
+        if (ctx) ctx.drawImage(img, 0, 0);
+        URL.revokeObjectURL(url);
+        c.toBlob((out) => resolve(out || blob), "image/png");
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        resolve(blob);
+      };
+      img.src = url;
+    });
   }
 
   function renderFloatingBar(payload, shouldAutoRun) {
@@ -185,14 +202,14 @@
     const bar = document.createElement("div");
     bar.id = "x-workflow-autofill-bar";
     bar.style.cssText =
-      "position:fixed;bottom:20px;right:20px;z-index:99999;background:#ffffff;border:1px solid #e4e4e7;border-radius:14px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,0.14);font-family:-apple-system,sans-serif;font-size:12px;color:#18181b;display:flex;flex-direction:column;gap:8px;max-width:320px;";
+      "position:fixed;bottom:20px;right:20px;z-index:99999;background:#ffffff;border:1px solid #e4e4e7;border-radius:14px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,0.14);font-family:-apple-system,sans-serif;font-size:12px;color:#18181b;display:flex;flex-direction:column;gap:8px;max-width:330px;";
 
     const imagesHtml =
       sectionImages.length > 0
         ? `
       <div style="border-top:1px solid #f4f4f5;padding-top:8px;display:flex;flex-direction:column;gap:6px;">
-        <div style="font-size:11px;color:#52525b;font-weight:600;">正文插图（先在正文点好光标位置再点插入）</div>
-        <div style="display:flex;flex-direction:column;gap:4px;max-height:140px;overflow:auto;">
+        <div style="font-size:11px;color:#52525b;font-weight:600;">正文配图（点复制图片后 在正文光标处按 Cmd+V）</div>
+        <div style="display:flex;flex-direction:column;gap:4px;max-height:150px;overflow:auto;">
           ${sectionImages
             .map(
               (img, i) => `
@@ -200,32 +217,32 @@
               <span style="font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">图 ${
                 i + 1
               } ${img.heading || ""}</span>
-              <button data-insert-img="${i}" style="background:#4f46e5;color:#fff;border:none;border-radius:6px;padding:3px 8px;cursor:pointer;font-size:10px;font-weight:600;">插入正文</button>
+              <button data-insert-img="${i}" style="background:#4f46e5;color:#fff;border:none;border-radius:6px;padding:3px 8px;cursor:pointer;font-size:10px;font-weight:600;">复制插图</button>
               <button data-dl-img="${i}" style="background:#fff;color:#52525b;border:1px solid #e4e4e7;border-radius:6px;padding:3px 6px;cursor:pointer;font-size:10px;">下载</button>
             </div>`
             )
             .join("")}
         </div>
       </div>`
-        : "";
+        : `<div style="font-size:11px;color:#a1a1aa;border-top:1px solid #f4f4f5;padding-top:6px;">本次未携带正文配图（如需配图，请先在 Step 2 点「AI 自动配全篇原图」）</div>`;
 
     bar.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-        <strong style="font-size:12px;color:#4f46e5;">X-Workflow 自动填稿助手</strong>
+        <strong style="font-size:12px;color:#4f46e5;">X-Workflow 填稿助手</strong>
         <button id="xwf-close" style="border:none;background:none;cursor:pointer;color:#71717a;font-size:14px;">×</button>
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:6px;">
-        <button id="xwf-all" style="background:#18181b;color:#fff;border:none;border-radius:8px;padding:6px 10px;cursor:pointer;font-size:11px;font-weight:600;">一键填标题+正文+封面</button>
+        <button id="xwf-all" style="background:#18181b;color:#fff;border:none;border-radius:8px;padding:6px 10px;cursor:pointer;font-size:11px;font-weight:600;">手动全填</button>
         <button id="xwf-title" style="background:#f4f4f5;color:#18181b;border:1px solid #e4e4e7;border-radius:8px;padding:6px 10px;cursor:pointer;font-size:11px;">填标题</button>
         <button id="xwf-body" style="background:#f4f4f5;color:#18181b;border:1px solid #e4e4e7;border-radius:8px;padding:6px 10px;cursor:pointer;font-size:11px;">贴正文</button>
         ${
           payload.coverDataUrl
-            ? `<button id="xwf-cover" style="background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe;border-radius:8px;padding:6px 10px;cursor:pointer;font-size:11px;font-weight:600;">传 5:2 顶部封面</button>`
+            ? `<button id="xwf-cover" style="background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe;border-radius:8px;padding:6px 10px;cursor:pointer;font-size:11px;font-weight:600;">传 5:2 封面</button>`
             : ""
         }
       </div>
       ${imagesHtml}
-      <div id="xwf-status" style="font-size:11px;color:#71717a;">已就绪（不会重复粘贴）</div>
+      <div id="xwf-status" style="font-size:11px;color:#71717a;">切换草稿不会再自动重复上传</div>
     `;
 
     document.body.appendChild(bar);
@@ -243,7 +260,7 @@
         : false;
       statusEl.textContent = `标题:${okTitle ? "✓" : "待点"} 正文:${
         okBody ? "✓" : "待点"
-      }${payload.coverDataUrl ? ` 5:2封面:${okCover ? "✓" : "点上方传5:2"}` : ""}`;
+      }${payload.coverDataUrl ? ` 5:2封面:${okCover ? "✓" : "点按钮传"}` : ""}`;
     };
 
     bar.querySelector("#xwf-close").onclick = () => bar.remove();
@@ -268,26 +285,30 @@
       coverBtn.onclick = () => {
         const ok = uploadTopCoverImage(payload.coverDataUrl);
         if (ok) {
-          statusEl.textContent = "已把 5:2 封面传到最上面 ✓";
+          statusEl.textContent = "已上传 5:2 封面 ✓";
         } else {
           downloadDataUrl(payload.coverDataUrl, "00-cover-5x2.png");
-          statusEl.textContent = "已为你下载 00-cover-5x2.png，点顶部灰框上传即可";
+          statusEl.textContent = "已下载 00-cover-5x2.png，点顶部灰框上传即可";
         }
       };
     }
 
     bar.querySelectorAll("[data-insert-img]").forEach((btn) => {
-      btn.addEventListener("click", () => {
+      btn.addEventListener("click", async () => {
         const idx = Number(btn.getAttribute("data-insert-img"));
         const img = sectionImages[idx];
         if (!img?.dataUrl) return;
-        const ok = insertImageIntoBodyAtCursor(
+        const res = await insertBodyImage(
           img.dataUrl,
           `0${idx + 1}-section-image.png`
         );
-        statusEl.textContent = ok
-          ? `已向正文光标处插入图 ${idx + 1}（若 X 拦截则点右侧「下载」后点顶部「插入→媒体」）`
-          : `请先在正文里点一下光标位置，再点「插入正文」`;
+        if (res.method === "input") {
+          statusEl.textContent = `已直接上传图 ${idx + 1} 到正文 ✓`;
+        } else if (res.method === "clipboard") {
+          statusEl.textContent = `图 ${idx + 1} 已复制到剪贴板！在正文光标处按 Cmd+V 即可贴图`;
+        } else {
+          statusEl.textContent = `已下载图 ${idx + 1}，请点顶部「插入→媒体」上传`;
+        }
       });
     });
 
@@ -302,28 +323,35 @@
     });
 
     if (shouldAutoRun) {
-      setTimeout(() => {
-        runAll(false);
-        chrome.storage.local.set({
+      // Mark consumed IMMEDIATELY before timeout so switching drafts NEVER re-triggers upload/paste
+      chrome.storage.local.set(
+        {
           xWorkflowPendingArticle: {
             ...payload,
             autoFilled: true,
           },
-        });
-      }, 1200);
+        },
+        () => {
+          setTimeout(() => runAll(false), 1200);
+        }
+      );
     }
   }
 
-  function checkAndRun() {
+  function initOnce() {
     if (!location.pathname.includes("/compose/articles")) return;
     chrome.storage.local.get("xWorkflowPendingArticle", (res) => {
       const payload = res.xWorkflowPendingArticle;
       if (!payload) return;
       if (Date.now() - (payload.pushedAt || 0) > 10 * 60 * 1000) return;
 
-      const shouldAutoRun = !payload.autoFilled && !hasAutoFilledThisPage;
+      // Only auto-run if NEVER autoFilled before AND pushed within the last 60 seconds
+      const isFresh = Date.now() - (payload.pushedAt || 0) < 60 * 1000;
+      const shouldAutoRun =
+        !payload.autoFilled && isFresh && !hasAutoFilledThisSession;
+
       if (shouldAutoRun) {
-        hasAutoFilledThisPage = true;
+        hasAutoFilledThisSession = true;
       }
       if (!document.getElementById("x-workflow-autofill-bar")) {
         renderFloatingBar(payload, shouldAutoRun);
@@ -331,13 +359,6 @@
     });
   }
 
-  let lastPath = "";
-  setInterval(() => {
-    if (location.pathname !== lastPath) {
-      lastPath = location.pathname;
-      if (location.pathname.includes("/compose/articles")) {
-        setTimeout(checkAndRun, 800);
-      }
-    }
-  }, 800);
+  // Run once on initial load (no setInterval re-triggering when user clicks between drafts!)
+  setTimeout(initOnce, 900);
 })();
