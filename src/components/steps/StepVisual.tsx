@@ -8,6 +8,7 @@ import {
   Download,
   Loader2,
   Move,
+  RotateCcw,
   Shuffle,
   Sparkles,
   Trash2,
@@ -20,6 +21,16 @@ import type { CoverFont, CoverLayout, CoverTheme } from "@/types/workflow";
 
 interface StepVisualProps {
   onOpenSettings: () => void;
+}
+
+type DragTarget = "logo" | "title" | "subtitle" | "badge";
+
+interface HitBox {
+  target: DragTarget;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 const COVER_THEMES: Array<{
@@ -131,6 +142,28 @@ function wrapText(
   return lines.slice(0, 3);
 }
 
+function getDefaultCoords(layout: CoverLayout) {
+  if (layout === "center-hero") {
+    return {
+      badgeX: 750,
+      badgeY: 110,
+      titleX: 750,
+      titleY: 280,
+      subtitleX: 750,
+      subtitleY: 420,
+    };
+  }
+  const x = layout === "left-editorial" ? 120 : 100;
+  return {
+    badgeX: x,
+    badgeY: 100,
+    titleX: x,
+    titleY: 240,
+    subtitleX: x,
+    subtitleY: 430,
+  };
+}
+
 export function StepVisual({ onOpenSettings }: StepVisualProps) {
   const { project, updateCover } = useWorkflowStore();
   const { author, collabMode, activeProvider, providers } = useSettingsStore();
@@ -141,7 +174,12 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const bgImgRef = useRef<HTMLImageElement | null>(null);
   const logoImgRef = useRef<HTMLImageElement | null>(null);
-  const dragOffsetRef = useRef<{ dx: number; dy: number } | null>(null);
+  const hitBoxesRef = useRef<HitBox[]>([]);
+  const dragRef = useRef<{
+    target: DragTarget;
+    dx: number;
+    dy: number;
+  } | null>(null);
 
   const [savedNotice, setSavedNotice] = useState(false);
   const [styleHint, setStyleHint] = useState("");
@@ -149,7 +187,8 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
   const [loadingLogo, setLoadingLogo] = useState(false);
   const [generatingCover, setGeneratingCover] = useState(false);
   const [randomizingCopy, setRandomizingCopy] = useState(false);
-  const [draggingLogo, setDraggingLogo] = useState(false);
+  const [activeDrag, setActiveDrag] = useState<DragTarget | null>(null);
+  const [hoverTarget, setHoverTarget] = useState<DragTarget | null>(null);
   const [coverNotice, setCoverNotice] = useState<string | null>(null);
   const [copiedArtPrompt, setCopiedArtPrompt] = useState(false);
   const [imgVersion, setImgVersion] = useState(0);
@@ -161,6 +200,7 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
     COVER_FONTS.find((f) => f.id === (project.cover.font ?? "sans")) ??
     COVER_FONTS[0];
 
+  const defaults = getDefaultCoords(layout);
   const displayTitle =
     project.cover.title || project.activeTitle || "输入 5:2 封面主标题";
   const displaySubtitle =
@@ -168,12 +208,21 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
   const displayBadge = project.cover.badge || "X-WORKFLOW";
   const aiBgDataUrl = project.cover.aiBgDataUrl;
   const brandLogoDataUrl = project.cover.brandLogoDataUrl;
+
   const logoSize = project.cover.brandLogoSize ?? 200;
-  const logoX = project.cover.brandLogoX ?? 1180;
+  const logoX = project.cover.brandLogoX ?? 1160;
   const logoY = project.cover.brandLogoY ?? 200;
+
+  const titleSize =
+    project.cover.titleSize ?? (layout === "center-hero" ? 72 : 66);
+  const titleX = project.cover.titleX ?? defaults.titleX;
+  const titleY = project.cover.titleY ?? defaults.titleY;
+  const subtitleX = project.cover.subtitleX ?? defaults.subtitleX;
+  const subtitleY = project.cover.subtitleY ?? defaults.subtitleY;
+  const badgeX = project.cover.badgeX ?? defaults.badgeX;
+  const badgeY = project.cover.badgeY ?? defaults.badgeY;
   const hideText = Boolean(project.cover.hideText);
 
-  // Preload AI background image into ref
   useEffect(() => {
     if (!aiBgDataUrl) {
       bgImgRef.current = null;
@@ -188,7 +237,6 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
     img.src = aiBgDataUrl;
   }, [aiBgDataUrl]);
 
-  // Preload Brand Logo image into ref for smooth 60fps dragging
   useEffect(() => {
     if (!brandLogoDataUrl) {
       logoImgRef.current = null;
@@ -203,8 +251,7 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
     img.src = brandLogoDataUrl;
   }, [brandLogoDataUrl]);
 
-  // Render 1500x600 Canvas
-  useEffect(() => {
+  const drawCover = (includeGuides: boolean) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
@@ -214,6 +261,7 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
     const H = 600;
     canvas.width = W;
     canvas.height = H;
+    const boxes: HitBox[] = [];
 
     const bgImg = bgImgRef.current;
     const hasPhotoBg = Boolean(bgImg);
@@ -265,59 +313,78 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
         ctx.fillRect(100, 120, 72, 6);
       }
 
-      const titleWeight = fontMeta.id === "impact" ? "900" : "700";
-      const titleSize = layout === "center-hero" ? 72 : 66;
+      const align = layout === "center-hero" ? "center" : "left";
 
+      // 1. Badge (draggable)
       ctx.fillStyle = subColor;
       ctx.font = `600 22px ${fontMeta.cssFamily}`;
-      if (layout === "center-hero") {
-        ctx.textAlign = "center";
-        ctx.fillText(`${displayBadge}   ${author.handle}`, W / 2, 110);
-      } else {
-        ctx.textAlign = "left";
-        const xStart = layout === "left-editorial" ? 120 : 100;
-        ctx.fillText(displayBadge, xStart, 100);
+      ctx.textAlign = align;
+      const badgeText =
+        layout === "center-hero"
+          ? `${displayBadge}   ${author.handle}`
+          : displayBadge;
+      ctx.fillText(badgeText, badgeX, badgeY);
+      const badgeW = Math.max(120, ctx.measureText(badgeText).width);
+      boxes.push({
+        target: "badge",
+        x: align === "center" ? badgeX - badgeW / 2 - 12 : badgeX - 12,
+        y: badgeY - 28,
+        w: badgeW + 24,
+        h: 40,
+      });
+
+      if (layout !== "center-hero") {
         ctx.textAlign = "right";
         ctx.fillText(author.handle, W - 90, 100);
       }
 
+      // 2. Main Title (draggable)
+      const titleWeight = fontMeta.id === "impact" ? "900" : "700";
       ctx.fillStyle = textColor;
       ctx.font = `${titleWeight} ${titleSize}px ${fontMeta.cssFamily}`;
+      ctx.textAlign = align;
       const maxWidth =
         layout === "split-card" ? 860 : layout === "center-hero" ? 1160 : 1140;
       const lines = wrapText(ctx, displayTitle, maxWidth);
+      const lineHeight = Math.round(titleSize * 1.28);
+      let maxLineW = 200;
+      lines.forEach((line, i) => {
+        ctx.fillText(line, titleX, titleY + i * lineHeight);
+        maxLineW = Math.max(maxLineW, ctx.measureText(line).width);
+      });
+      const totalTitleH = lines.length * lineHeight;
+      boxes.push({
+        target: "title",
+        x: align === "center" ? titleX - maxLineW / 2 - 16 : titleX - 16,
+        y: titleY - titleSize,
+        w: maxLineW + 32,
+        h: totalTitleH + 20,
+      });
 
-      if (layout === "center-hero") {
-        ctx.textAlign = "center";
-        const startY = H / 2 - ((lines.length - 1) * 86) / 2;
-        lines.forEach((line, i) => {
-          ctx.fillText(line, W / 2, startY + i * 86);
-        });
-        ctx.fillStyle = subColor;
-        ctx.font = `400 28px ${fontMeta.cssFamily}`;
-        ctx.fillText(displaySubtitle, W / 2, startY + lines.length * 86 + 24);
-      } else {
-        ctx.textAlign = "left";
-        const xStart = layout === "left-editorial" ? 120 : 100;
-        const startY = layout === "minimal-quote" ? 235 : 240;
-        lines.forEach((line, i) => {
-          ctx.fillText(line, xStart, startY + i * 84);
-        });
-        ctx.fillStyle = subColor;
-        ctx.font = `400 28px ${fontMeta.cssFamily}`;
-        ctx.fillText(displaySubtitle, xStart, startY + lines.length * 84 + 28);
-      }
+      // 3. Subtitle (draggable)
+      ctx.fillStyle = subColor;
+      ctx.font = `400 28px ${fontMeta.cssFamily}`;
+      ctx.textAlign = align;
+      ctx.fillText(displaySubtitle, subtitleX, subtitleY);
+      const subW = Math.max(160, ctx.measureText(displaySubtitle).width);
+      boxes.push({
+        target: "subtitle",
+        x: align === "center" ? subtitleX - subW / 2 - 12 : subtitleX - 12,
+        y: subtitleY - 32,
+        w: subW + 24,
+        h: 46,
+      });
     }
 
-    // Draw draggable/resizable Brand Logo
+    // 4. Brand Logo (draggable)
     const logoImg = logoImgRef.current;
     if (logoImg) {
+      const pad = Math.round(logoSize * 0.12);
       ctx.save();
       ctx.fillStyle = "rgba(255,255,255,0.94)";
       ctx.shadowColor = "rgba(0,0,0,0.18)";
       ctx.shadowBlur = 24;
       ctx.beginPath();
-      const pad = Math.round(logoSize * 0.12);
       ctx.roundRect(
         logoX - pad,
         logoY - pad,
@@ -329,7 +396,34 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
       ctx.shadowBlur = 0;
       ctx.drawImage(logoImg, logoX, logoY, logoSize, logoSize);
       ctx.restore();
+      boxes.push({
+        target: "logo",
+        x: logoX - pad,
+        y: logoY - pad,
+        w: logoSize + pad * 2,
+        h: logoSize + pad * 2,
+      });
     }
+
+    hitBoxesRef.current = boxes;
+
+    // Draw subtle selection guide while hovering/dragging (omitted on PNG export)
+    const highlight = activeDrag || hoverTarget;
+    if (includeGuides && highlight) {
+      const box = boxes.find((b) => b.target === highlight);
+      if (box) {
+        ctx.save();
+        ctx.strokeStyle = "#6366f1";
+        ctx.lineWidth = 3;
+        ctx.setLineDash([10, 6]);
+        ctx.strokeRect(box.x, box.y, box.w, box.h);
+        ctx.restore();
+      }
+    }
+  };
+
+  useEffect(() => {
+    drawCover(true);
   }, [
     theme,
     layout,
@@ -341,8 +435,17 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
     logoX,
     logoY,
     logoSize,
+    titleX,
+    titleY,
+    titleSize,
+    subtitleX,
+    subtitleY,
+    badgeX,
+    badgeY,
     hideText,
     imgVersion,
+    activeDrag,
+    hoverTarget,
   ]);
 
   const toCanvasCoords = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -355,40 +458,96 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
     };
   };
 
-  const handleCanvasMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (!brandLogoDataUrl) return;
-    const pt = toCanvasCoords(e);
-    const pad = Math.round(logoSize * 0.15);
-    if (
-      pt.x >= logoX - pad &&
-      pt.x <= logoX + logoSize + pad &&
-      pt.y >= logoY - pad &&
-      pt.y <= logoY + logoSize + pad
-    ) {
-      dragOffsetRef.current = { dx: pt.x - logoX, dy: pt.y - logoY };
-      setDraggingLogo(true);
+  const hitTest = (x: number, y: number): DragTarget | null => {
+    // Check in reverse order so top-most (logo) wins
+    const boxes = hitBoxesRef.current;
+    for (let i = boxes.length - 1; i >= 0; i--) {
+      const b = boxes[i];
+      if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
+        return b.target;
+      }
     }
+    return null;
+  };
+
+  const getTargetAnchor = (t: DragTarget) => {
+    if (t === "logo") return { x: logoX, y: logoY };
+    if (t === "title") return { x: titleX, y: titleY };
+    if (t === "subtitle") return { x: subtitleX, y: subtitleY };
+    return { x: badgeX, y: badgeY };
+  };
+
+  const handleCanvasMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const pt = toCanvasCoords(e);
+    const hit = hitTest(pt.x, pt.y);
+    if (!hit) return;
+    const anchor = getTargetAnchor(hit);
+    dragRef.current = {
+      target: hit,
+      dx: pt.x - anchor.x,
+      dy: pt.y - anchor.y,
+    };
+    setActiveDrag(hit);
   };
 
   const handleCanvasMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (!draggingLogo || !dragOffsetRef.current) return;
     const pt = toCanvasCoords(e);
-    const nextX = Math.max(
-      20,
-      Math.min(1500 - logoSize - 20, Math.round(pt.x - dragOffsetRef.current.dx))
-    );
-    const nextY = Math.max(
-      20,
-      Math.min(600 - logoSize - 20, Math.round(pt.y - dragOffsetRef.current.dy))
-    );
-    updateCover({ brandLogoX: nextX, brandLogoY: nextY });
+    if (!dragRef.current) {
+      setHoverTarget(hitTest(pt.x, pt.y));
+      return;
+    }
+    const { target, dx, dy } = dragRef.current;
+    const nx = Math.max(30, Math.min(1470, Math.round(pt.x - dx)));
+    const ny = Math.max(40, Math.min(570, Math.round(pt.y - dy)));
+
+    if (target === "logo") {
+      updateCover({
+        brandLogoX: Math.min(1500 - logoSize - 20, nx),
+        brandLogoY: Math.min(600 - logoSize - 20, ny),
+      });
+    } else if (target === "title") {
+      updateCover({ titleX: nx, titleY: ny });
+    } else if (target === "subtitle") {
+      updateCover({ subtitleX: nx, subtitleY: ny });
+    } else if (target === "badge") {
+      updateCover({ badgeX: nx, badgeY: ny });
+    }
   };
 
   const handleCanvasMouseUp = () => {
-    if (draggingLogo) {
-      setDraggingLogo(false);
-      dragOffsetRef.current = null;
+    if (dragRef.current) {
+      dragRef.current = null;
+      setActiveDrag(null);
     }
+  };
+
+  const handleSwitchLayout = (nextLayout: CoverLayout) => {
+    const coords = getDefaultCoords(nextLayout);
+    updateCover({
+      layout: nextLayout,
+      titleX: coords.titleX,
+      titleY: coords.titleY,
+      subtitleX: coords.subtitleX,
+      subtitleY: coords.subtitleY,
+      badgeX: coords.badgeX,
+      badgeY: coords.badgeY,
+    });
+  };
+
+  const handleResetPositions = () => {
+    const coords = getDefaultCoords(layout);
+    updateCover({
+      titleX: coords.titleX,
+      titleY: coords.titleY,
+      titleSize: layout === "center-hero" ? 72 : 66,
+      subtitleX: coords.subtitleX,
+      subtitleY: coords.subtitleY,
+      badgeX: coords.badgeX,
+      badgeY: coords.badgeY,
+      brandLogoX: 1160,
+      brandLogoY: 200,
+      brandLogoSize: 200,
+    });
   };
 
   const handleAiGenerateCover = async () => {
@@ -462,7 +621,7 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
           brandLogoY: project.cover.brandLogoY ?? 200,
           brandLogoSize: project.cover.brandLogoSize ?? 200,
         });
-        setCoverNotice(`已加载 ${name} 官方 Logo，直接在上方画布拖拽可自由移动位置`);
+        setCoverNotice(`已加载 ${name} 官方 Logo，画布上文字和 Logo 都可直接拖动`);
       } else {
         setCoverNotice(data.error || "获取 Logo 失败");
       }
@@ -480,6 +639,7 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
       COVER_FONTS[Math.floor(Math.random() * COVER_FONTS.length)].id;
     const nextTheme =
       COVER_THEMES[Math.floor(Math.random() * COVER_THEMES.length)].id;
+    const coords = getDefaultCoords(nextLayout);
 
     try {
       if (isApiReady) {
@@ -508,6 +668,7 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
             layout: nextLayout,
             font: nextFont,
             theme: nextTheme,
+            ...coords,
             title: data.coverCopy.title,
             subtitle: data.coverCopy.subtitle,
             badge: data.coverCopy.badge,
@@ -517,7 +678,6 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
         }
       }
 
-      // Smart local fallback rotation when no API Key
       const titles = [
         ...(project.titleCandidates ?? []),
         project.activeTitle,
@@ -541,6 +701,7 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
         layout: nextLayout,
         font: nextFont,
         theme: nextTheme,
+        ...coords,
         title: pickedTitle,
         subtitle: subPool[Math.floor(Math.random() * subPool.length)],
         badge: badgePool[Math.floor(Math.random() * badgePool.length)],
@@ -565,6 +726,8 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
   const handleExportCoverPng = () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    // Redraw without hover guide box before exporting clean PNG
+    drawCover(false);
     const dataUrl = canvas.toDataURL("image/png");
     updateCover({ dataUrl });
 
@@ -579,6 +742,13 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
     setTimeout(() => setSavedNotice(false), 2000);
   };
 
+  const dragLabelMap: Record<DragTarget, string> = {
+    title: "主标题",
+    subtitle: "副标题",
+    badge: "角标",
+    logo: "主体 Logo",
+  };
+
   return (
     <div className="space-y-10">
       {/* 5:2 Cover Studio */}
@@ -589,7 +759,7 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
               5:2 主题封面工坊（精确 1500 × 600）
             </h2>
             <p className="text-xs text-zinc-500">
-              AI 生图 + AI 随机换封面文案 + 主体 Logo 可在画布直接拖拽移动和缩放
+              画布上主标题 副标题 角标与 Logo 均可鼠标自由拖动摆放
             </p>
           </div>
           <button
@@ -696,25 +866,48 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
           )}
         </div>
 
-        {/* Live 1500x600 Canvas with Draggable Logo */}
-        <div className="overflow-hidden rounded-2xl border border-zinc-200 shadow-xs">
-          <canvas
-            ref={canvasRef}
-            onMouseDown={handleCanvasMouseDown}
-            onMouseMove={handleCanvasMouseMove}
-            onMouseUp={handleCanvasMouseUp}
-            onMouseLeave={handleCanvasMouseUp}
-            className={`block aspect-[5/2] w-full bg-white ${
-              draggingLogo
-                ? "cursor-grabbing"
-                : brandLogoDataUrl
-                ? "cursor-grab"
-                : "cursor-default"
-            }`}
-          />
+        {/* Live 1500x600 Interactive Canvas */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-[11px] text-zinc-500">
+            <span className="inline-flex items-center gap-1">
+              <Move className="h-3 w-3 text-indigo-600" />
+              {activeDrag
+                ? `正在拖动：${dragLabelMap[activeDrag]}`
+                : hoverTarget
+                ? `按住可拖动：${dragLabelMap[hoverTarget]}`
+                : "鼠标按住画布上的主标题、副标题、角标或 Logo 可自由拖动"}
+            </span>
+            <button
+              type="button"
+              onClick={handleResetPositions}
+              className="inline-flex items-center gap-1 text-zinc-500 hover:text-zinc-900"
+            >
+              <RotateCcw className="h-3 w-3" />
+              重置位置
+            </button>
+          </div>
+          <div className="overflow-hidden rounded-2xl border border-zinc-200 shadow-xs">
+            <canvas
+              ref={canvasRef}
+              onMouseDown={handleCanvasMouseDown}
+              onMouseMove={handleCanvasMouseMove}
+              onMouseUp={handleCanvasMouseUp}
+              onMouseLeave={() => {
+                handleCanvasMouseUp();
+                setHoverTarget(null);
+              }}
+              className={`block aspect-[5/2] w-full bg-white ${
+                activeDrag
+                  ? "cursor-grabbing"
+                  : hoverTarget
+                  ? "cursor-grab"
+                  : "cursor-default"
+              }`}
+            />
+          </div>
         </div>
 
-        {/* Layout / Font / Theme / Draggable Logo Controls */}
+        {/* Layout / Font / Theme / Title Size / Logo Controls */}
         <div className="space-y-3 rounded-2xl border border-zinc-200 bg-zinc-50/50 p-4">
           <div className="flex flex-wrap items-center gap-2">
             <span className="w-12 text-xs text-zinc-500">布局</span>
@@ -722,7 +915,7 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
               <button
                 key={l.id}
                 type="button"
-                onClick={() => updateCover({ layout: l.id })}
+                onClick={() => handleSwitchLayout(l.id)}
                 className={`rounded-lg px-2.5 py-1 text-xs transition ${
                   layout === l.id
                     ? "bg-zinc-900 font-medium text-white"
@@ -750,6 +943,21 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
                 {f.name}
               </button>
             ))}
+            <div className="ml-auto flex items-center gap-1.5 text-xs text-zinc-500">
+              <span>字号</span>
+              <input
+                type="range"
+                min={42}
+                max={96}
+                value={titleSize}
+                onChange={(e) =>
+                  updateCover({ titleSize: Number(e.target.value) })
+                }
+                aria-label="主标题字号"
+                className="w-20 accent-indigo-600"
+              />
+              <span className="w-9 text-[11px]">{titleSize}px</span>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -823,12 +1031,8 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
 
             {brandLogoDataUrl && (
               <div className="flex flex-wrap items-center gap-3 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs text-zinc-600">
-                <span className="inline-flex items-center gap-1 font-medium text-indigo-700">
-                  <Move className="h-3.5 w-3.5" />
-                  可在画布直接拖动 Logo
-                </span>
                 <div className="flex items-center gap-1.5">
-                  <span>大小</span>
+                  <span>Logo 大小</span>
                   <input
                     type="range"
                     min={80}

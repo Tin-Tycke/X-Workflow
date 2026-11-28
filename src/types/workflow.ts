@@ -149,6 +149,13 @@ export interface CoverConfig {
   brandLogoX?: number;
   brandLogoY?: number;
   brandLogoSize?: number;
+  titleX?: number;
+  titleY?: number;
+  titleSize?: number;
+  subtitleX?: number;
+  subtitleY?: number;
+  badgeX?: number;
+  badgeY?: number;
   hideText?: boolean;
   dataUrl?: string;
 }
