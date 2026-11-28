@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { extractTopicKeywords } from "@/lib/imageExtract";
 import { parseRssItems } from "@/lib/research";
 import { getRssSources } from "@/lib/sources";
 import type { IntelItem, ProviderConfig } from "@/types/workflow";
@@ -131,7 +132,19 @@ export async function POST(request: Request) {
   }
 
   const searchTerm = (body.query || body.topic || "AI").trim();
-  const qLower = searchTerm.toLowerCase();
+  const topicKeywords = extractTopicKeywords(searchTerm);
+  const minKeywordHits = topicKeywords.length >= 2 ? 2 : 1;
+
+  const isIntelRelevant = (title: string, snippet: string, url?: string): boolean => {
+    if (topicKeywords.length === 0) return true;
+    const hay = `${title} ${snippet} ${url || ""}`.toLowerCase();
+    let hits = 0;
+    for (const kw of topicKeywords) {
+      if (hay.includes(kw)) hits += 1;
+    }
+    return hits >= minKeywordHits;
+  };
+
   const items: IntelItem[] = [];
 
   const rssSources = getRssSources();
@@ -145,13 +158,7 @@ export async function POST(request: Request) {
       if (!res.ok) return [] as IntelItem[];
       const xml = await res.text();
       return parseRssItems(xml, 4)
-        .filter(
-          (p) =>
-            p.title.toLowerCase().includes(qLower) ||
-            qLower
-              .split(/\s+/)
-              .some((w) => w.length > 2 && p.title.toLowerCase().includes(w))
-        )
+        .filter((p) => isIntelRelevant(p.title, p.summary || "", p.link))
         .map((p, idx) => ({
           id: `intel-rss-${src.id}-${idx}`,
           source: "新闻资讯" as const,
@@ -222,12 +229,13 @@ export async function POST(request: Request) {
 
   if (newsRes.status === "fulfilled" && newsRes.value) {
     for (const [i, n] of parseRssItems(newsRes.value, 5).entries()) {
+      if (!isIntelRelevant(n.title, n.summary || "", n.link)) continue;
       items.push({
         id: `intel-gnews-${i}-${Date.now()}`,
         source: "新闻资讯",
         kind: "article",
         title: n.title.replace(/·/g, " "),
-        snippet: n.source ? `原文出处 ${n.source}` : "公开新闻报道",
+        snippet: (n.summary || (n.source ? `原文出处 ${n.source}` : "公开新闻报道")).replace(/·/g, " "),
         url: n.link,
         meta: n.source || "原文报道",
         selected: true,
@@ -237,12 +245,13 @@ export async function POST(request: Request) {
 
   if (ytRes.status === "fulfilled" && ytRes.value) {
     for (const [i, v] of parseRssItems(ytRes.value, 3).entries()) {
+      if (!isIntelRelevant(v.title, v.summary || "", v.link)) continue;
       items.push({
         id: `intel-yt-${i}-${Date.now()}`,
         source: "YouTube",
         kind: "video",
         title: v.title.replace(/·/g, " "),
-        snippet: "YouTube 相关视频解说与画面素材",
+        snippet: (v.summary || "YouTube 相关视频解说与画面素材").replace(/·/g, " "),
         url: v.link,
         meta: "视频材料",
         selected: true,
@@ -253,6 +262,7 @@ export async function POST(request: Request) {
   if (hnResult.status === "fulfilled" && hnResult.value?.hits) {
     for (const hit of hnResult.value.hits as HnHit[]) {
       if (!hit.title) continue;
+      if (!isIntelRelevant(hit.title, "", hit.url)) continue;
       items.push({
         id: `intel-hn-${hit.objectID}`,
         source: "Hacker News",
@@ -270,13 +280,15 @@ export async function POST(request: Request) {
   if (redditResult.status === "fulfilled" && redditResult.value?.data?.children) {
     for (const child of redditResult.value.data.children as RedditChild[]) {
       const post = child.data;
+      const fullSelftext = (post.selftext || "").trim().replace(/·/g, " ");
+      if (!isIntelRelevant(post.title, fullSelftext, post.permalink)) continue;
       items.push({
         id: `intel-rd-${post.id}`,
         source: "Reddit",
         kind: "reddit",
         title: post.title.replace(/·/g, " "),
         snippet:
-          (post.selftext || "").slice(0, 180).trim().replace(/·/g, " ") ||
+          fullSelftext ||
           `${post.subreddit_name_prefixed} ${post.score} 赞 ${post.num_comments} 评论`,
         url: `https://www.reddit.com${post.permalink}`,
         meta: post.subreddit_name_prefixed,

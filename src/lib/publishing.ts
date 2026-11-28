@@ -86,9 +86,24 @@ const AUTHORITATIVE_DOMAINS = [
 ];
 
 /**
+ * Single source of truth for article character count across the entire app
+ * (Step 2 editor, Step 4 pre-flight checks, and Drafts modal).
+ * Counts non-whitespace characters of title, intro, sections, and CTA only.
+ */
+export function countArticleChars(project: ArticleProject): number {
+  const combined = [
+    project.activeTitle || "",
+    project.intro || "",
+    ...project.sections.map((s) => `${s.heading || ""}${s.content || ""}`),
+    project.cta || "",
+  ].join("");
+  return combined.replace(/\s+/g, "").length;
+}
+
+/**
  * Selects at most `maxCount` (default 3) key reference links directly relevant
  * to the current topic, filtering out noisy Google News redirect URLs and
- * unrelated feed links.
+ * unrelated feed links. Never backfills unrelated links when none match.
  */
 export function selectKeySourceLinks(
   links: string[],
@@ -117,28 +132,29 @@ export function selectKeySourceLinks(
   pushIfValid(cleanedPrimary);
   for (const l of links) pushIfValid(l);
 
-  const keywords = topicKeyword
-    .toLowerCase()
-    .split(/[\s,，。！？:：/()（）\-]+/)
-    .filter((w) => w.length >= 3);
+  const keywords = extractTopicKeywords(topicKeyword);
 
-  const scored = validLinks.map((url, idx) => {
-    const lower = url.toLowerCase();
-    let score = 0;
-    if (cleanedPrimary && url === cleanedPrimary) score += 100;
-    for (const kw of keywords) {
-      if (lower.includes(kw)) score += 15;
-    }
-    if (AUTHORITATIVE_DOMAINS.some((d) => lower.includes(d))) score += 6;
-    return { url, score, idx };
-  });
+  const scored = validLinks
+    .filter((url) =>
+      isSourceRelevantToTopic({
+        url,
+        topicContext: topicKeyword,
+        primaryUrl: cleanedPrimary,
+      })
+    )
+    .map((url, idx) => {
+      const lower = url.toLowerCase();
+      let score = 0;
+      if (cleanedPrimary && url === cleanedPrimary) score += 100;
+      for (const kw of keywords) {
+        if (lower.includes(kw)) score += 15;
+      }
+      if (AUTHORITATIVE_DOMAINS.some((d) => lower.includes(d))) score += 6;
+      return { url, score, idx };
+    });
 
   scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
-
-  // If we have topic keywords, drop clearly unrelated non-primary links when we already have relevant ones
-  const relevant = scored.filter((s) => s.score >= 15);
-  const chosen = relevant.length > 0 ? relevant : scored;
-  return chosen.slice(0, maxCount).map((s) => s.url);
+  return scored.slice(0, maxCount).map((s) => s.url);
 }
 
 export function formatXPostBody(project: ArticleProject): string {
@@ -276,12 +292,13 @@ export function isCaptionComplete(caption?: string): {
 
 export function runPublishChecks(project: ArticleProject): PublishCheckReport {
   const body = formatXPostBody(project);
+  const charCount = countArticleChars(project);
   const violations = checkVoiceViolations(body);
 
   const hasMiddleDot = violations.some((v) => v.rule === "禁用间隔号");
   const hasAiSlop = violations.some((v) => v.rule === "禁止铺垫表态");
   const hasBadEnding = violations.some((v) => v.rule === "结尾收束规范");
-  const hasAnyContent = body.length >= 40;
+  const hasAnyContent = charCount >= 40;
 
   const topicContext = [
     project.selectedHotTopic?.title || "",
@@ -380,7 +397,7 @@ export function runPublishChecks(project: ArticleProject): PublishCheckReport {
       passed: hasAnyContent,
       severity: "error",
       detail: hasAnyContent
-        ? `通过 当前正文约 ${body.length} 字`
+        ? `通过 当前正文约 ${charCount} 字`
         : "正文内容过短，请先生成或补充核心段落",
     },
     {

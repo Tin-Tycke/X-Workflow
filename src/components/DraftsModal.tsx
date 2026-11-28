@@ -1,6 +1,7 @@
 "use client";
 
 import { Copy, FilePlus2, FolderOpen, Save, Trash2, X } from "lucide-react";
+import { countArticleChars } from "@/lib/publishing";
 import { useWorkflowStore } from "@/store/useWorkflowStore";
 import type { ArticleProject } from "@/types/workflow";
 
@@ -10,14 +11,7 @@ interface DraftsModalProps {
 }
 
 function getDraftStats(draft: ArticleProject) {
-  const chars = [
-    draft.activeTitle,
-    draft.intro,
-    ...draft.sections.map((s) => `${s.heading}${s.content}`),
-    draft.cta,
-  ]
-    .join("")
-    .replace(/\s+/g, "").length;
+  const chars = countArticleChars(draft);
   const imgCount =
     draft.sections.filter((s) => Boolean(s.imageDataUrl)).length +
     (draft.cover.dataUrl ? 1 : 0);

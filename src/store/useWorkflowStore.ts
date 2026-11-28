@@ -111,6 +111,13 @@ export interface WorkflowState {
   createBlankProject: (mode: ContentMode) => void;
 }
 
+let sectionSeq = 0;
+
+function makeSectionId(prefix: string, idx: number): string {
+  sectionSeq += 1;
+  return `${prefix}-${idx + 1}-${Date.now()}-${sectionSeq}`;
+}
+
 function nowIso(): string {
   return new Date().toISOString();
 }
@@ -558,6 +565,10 @@ export const useWorkflowStore = create<WorkflowState>()(
         set((state) => {
           const compiled = compileIntelToReference(state.project.intelItems);
           const autoFilled = buildAutoFilledDraft(state.project);
+          const topicCtx =
+            state.project.selectedHotTopic?.title ||
+            state.project.topicKeyword ||
+            autoFilled.activeTitle;
           return {
             currentStep: 2,
             project: {
@@ -567,13 +578,18 @@ export const useWorkflowStore = create<WorkflowState>()(
               activeTitle: autoFilled.activeTitle,
               intro: autoFilled.intro,
               sections: autoFilled.sections.map((s, idx) => ({
-                id: `sec-auto-${idx + 1}-${Date.now()}`,
+                id: makeSectionId("sec-auto", idx),
                 heading: s.heading,
                 content: s.content,
                 imageCaption: s.imageCaption,
               })),
               cta: autoFilled.cta,
-              firstReplyLinks: autoFilled.firstReplyLinks ?? [],
+              firstReplyLinks: selectKeySourceLinks(
+                autoFilled.firstReplyLinks ?? [],
+                topicCtx,
+                state.project.selectedHotTopic?.url,
+                3
+              ),
               cover: {
                 ...state.project.cover,
                 title: autoFilled.coverTitle || autoFilled.activeTitle,
@@ -589,6 +605,10 @@ export const useWorkflowStore = create<WorkflowState>()(
         set((state) => {
           const compiled = compileIntelToReference(state.project.intelItems);
           const autoFilled = buildAutoFilledDraft(state.project);
+          const topicCtx =
+            state.project.selectedHotTopic?.title ||
+            state.project.topicKeyword ||
+            autoFilled.activeTitle;
           return {
             undoStack: pushUndo(state.undoStack, "自动填初稿前", state.project),
             project: {
@@ -598,13 +618,18 @@ export const useWorkflowStore = create<WorkflowState>()(
               activeTitle: autoFilled.activeTitle,
               intro: autoFilled.intro,
               sections: autoFilled.sections.map((s, idx) => ({
-                id: `sec-auto-${idx + 1}-${Date.now()}`,
+                id: makeSectionId("sec-auto", idx),
                 heading: s.heading,
                 content: s.content,
                 imageCaption: s.imageCaption,
               })),
               cta: autoFilled.cta,
-              firstReplyLinks: autoFilled.firstReplyLinks ?? [],
+              firstReplyLinks: selectKeySourceLinks(
+                autoFilled.firstReplyLinks ?? [],
+                topicCtx,
+                state.project.selectedHotTopic?.url,
+                3
+              ),
               cover: {
                 ...state.project.cover,
                 title: autoFilled.coverTitle || autoFilled.activeTitle,
@@ -756,7 +781,7 @@ export const useWorkflowStore = create<WorkflowState>()(
             sections: [
               ...state.project.sections,
               {
-                id: `sec-${Date.now()}`,
+                id: makeSectionId("sec", state.project.sections.length),
                 heading: `章节 ${state.project.sections.length + 1}`,
                 content: "",
               },

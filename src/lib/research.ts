@@ -85,7 +85,7 @@ export function parseRssItems(
     items.push({
       title,
       link,
-      summary: descMatch ? decode(descMatch[1]).slice(0, 140) : undefined,
+      summary: descMatch ? decode(descMatch[1]) : undefined,
       pubDate: dateMatch ? decode(dateMatch[1]) : undefined,
       source: sourceMatch ? decode(sourceMatch[1]) : undefined,
     });
@@ -111,7 +111,7 @@ export function parseRssItems(
       items.push({
         title,
         link,
-        summary: summaryMatch ? decode(summaryMatch[1]).slice(0, 140) : undefined,
+        summary: summaryMatch ? decode(summaryMatch[1]) : undefined,
         pubDate: dateMatch ? decode(dateMatch[1]) : undefined,
       });
     }

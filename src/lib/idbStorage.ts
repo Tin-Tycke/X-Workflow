@@ -5,6 +5,18 @@ const STORE_NAME = "kv";
 const DB_VERSION = 1;
 
 const memoryFallback = new Map<string, string>();
+const writeQueues = new Map<string, Promise<void>>();
+
+/**
+ * Serializes async IndexedDB writes per storage key so rapid updates
+ * (e.g. reordering sections + typing) can never finish out of order.
+ */
+function enqueueWrite(key: string, task: () => Promise<void>): Promise<void> {
+  const prev = writeQueues.get(key) ?? Promise.resolve();
+  const next = prev.catch(() => undefined).then(task);
+  writeQueues.set(key, next);
+  return next;
+}
 
 function hasIndexedDB(): boolean {
   return (
@@ -114,11 +126,13 @@ export const idbStorage: StateStorage = {
       return;
     }
 
-    try {
-      await idbSet(name, value);
-    } catch {
-      memoryFallback.set(name, value);
-    }
+    await enqueueWrite(name, async () => {
+      try {
+        await idbSet(name, value);
+      } catch {
+        memoryFallback.set(name, value);
+      }
+    });
   },
 
   removeItem: async (name: string): Promise<void> => {
@@ -134,10 +148,12 @@ export const idbStorage: StateStorage = {
       return;
     }
 
-    try {
-      await idbRemove(name);
-    } catch {
-      // ignore
-    }
+    await enqueueWrite(name, async () => {
+      try {
+        await idbRemove(name);
+      } catch {
+        // ignore
+      }
+    });
   },
 };

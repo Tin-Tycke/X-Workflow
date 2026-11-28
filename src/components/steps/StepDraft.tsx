@@ -25,7 +25,10 @@ import {
   formatEvidencePlaceholder,
 } from "@/lib/evidenceImages";
 import { validateProviderConfig } from "@/lib/providers";
-import { selectKeySourceLinks } from "@/lib/publishing";
+import {
+  countArticleChars,
+  selectKeySourceLinks,
+} from "@/lib/publishing";
 import {
   buildDraftPrompt,
   parseDraftFromAIResponse,
@@ -126,7 +129,7 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
     project.cta,
   ].join("\n");
   const voiceWarnings = checkVoiceViolations(combinedText);
-  const totalChars = combinedText.replace(/\s+/g, "").length;
+  const totalChars = countArticleChars(project);
 
   const activeScreenshotSection = project.sections.find(
     (s) => s.id === screenshotSectionId
