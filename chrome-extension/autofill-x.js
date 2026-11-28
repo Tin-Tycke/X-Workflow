@@ -140,10 +140,42 @@
   async function insertBodyImage(dataUrl, filename) {
     const file = dataUrlToFile(dataUrl, filename);
 
-    // 1. If a dedicated media <input type="file"> (2nd input, opened via Insert -> Media) exists, inject directly!
-    const inputs = Array.from(
+    // 1. Check if a secondary media <input type="file"> already exists
+    let inputs = Array.from(
       document.querySelectorAll('input[type="file"][accept*="image"]')
     );
+    if (inputs.length <= 1) {
+      // Try clicking X Articles toolbar "插入" / "Insert" button to reveal media input
+      const insertBtn = Array.from(
+        document.querySelectorAll('button, [role="button"]')
+      ).find((el) => {
+        const t = (el.textContent || el.getAttribute("aria-label") || "").trim();
+        return t === "插入" || t === "Insert" || t.startsWith("插入");
+      });
+      if (insertBtn) {
+        insertBtn.click();
+        await new Promise((r) => setTimeout(r, 250));
+        const mediaItem = Array.from(
+          document.querySelectorAll('[role="menuitem"], button')
+        ).find((el) => {
+          const t = (el.textContent || "").trim();
+          return (
+            t.includes("媒体") ||
+            t.includes("图片") ||
+            t.toLowerCase().includes("media") ||
+            t.toLowerCase().includes("image")
+          );
+        });
+        if (mediaItem) {
+          mediaItem.click();
+          await new Promise((r) => setTimeout(r, 250));
+        }
+        inputs = Array.from(
+          document.querySelectorAll('input[type="file"][accept*="image"]')
+        );
+      }
+    }
+
     if (inputs.length > 1) {
       const mediaInput = inputs[inputs.length - 1];
       const dt = new DataTransfer();

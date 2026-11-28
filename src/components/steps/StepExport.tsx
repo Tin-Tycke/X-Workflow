@@ -236,8 +236,9 @@ export function StepExport() {
           title: project.activeTitle,
           bodyText: xBody,
           firstReplyLinks: project.firstReplyLinks ?? [],
-          coverDataUrl: project.cover.dataUrl,
+          coverDataUrl: project.cover.dataUrl || project.cover.aiBgDataUrl,
           sectionImages: attachedImages,
+          openInFinder: true,
         }),
       });
       const data = (await res.json()) as {
@@ -493,9 +494,55 @@ export function StepExport() {
             ) : (
               <FolderDown className="h-3.5 w-3.5" />
             )}
-            生成本地图片发稿包（{attachedImages.length + (project.cover.dataUrl ? 1 : 0)} 张图）
+            导出全部图片并在 Finder 打开（{attachedImages.length + (project.cover.dataUrl || project.cover.aiBgDataUrl ? 1 : 0)} 张图）
           </button>
         </div>
+
+        {/* Visual thumbnail strip of all ready images for instant download/check */}
+        {(attachedImages.length > 0 ||
+          project.cover.dataUrl ||
+          project.cover.aiBgDataUrl) && (
+          <div className="space-y-2 rounded-xl border border-zinc-200/80 bg-white p-3">
+            <div className="text-[11px] font-medium text-zinc-600">
+              本篇全部配图（点上方「在 Finder 打开」直接弹出文件夹拖进 X，或点单张下载到「下载」目录）
+            </div>
+            <div className="flex flex-wrap gap-2.5">
+              {(project.cover.dataUrl || project.cover.aiBgDataUrl) && (
+                <a
+                  href={project.cover.dataUrl || project.cover.aiBgDataUrl}
+                  download="00-cover-5x2.png"
+                  className="group flex flex-col items-center gap-1 rounded-lg border border-zinc-200 p-1.5 transition hover:border-indigo-400"
+                >
+                  <img
+                    src={project.cover.dataUrl || project.cover.aiBgDataUrl}
+                    alt="00 5:2 封面"
+                    className="h-12 w-24 rounded object-cover"
+                  />
+                  <span className="text-[10px] text-zinc-600 group-hover:text-indigo-700">
+                    00 5:2 封面 ↓
+                  </span>
+                </a>
+              )}
+              {attachedImages.map((img, i) => (
+                <a
+                  key={img.index}
+                  href={img.dataUrl}
+                  download={`0${i + 1}-section-image.png`}
+                  className="group flex flex-col items-center gap-1 rounded-lg border border-zinc-200 p-1.5 transition hover:border-indigo-400"
+                >
+                  <img
+                    src={img.dataUrl}
+                    alt={`图 ${i + 1}`}
+                    className="h-12 w-20 rounded object-cover"
+                  />
+                  <span className="max-w-[84px] truncate text-[10px] text-zinc-600 group-hover:text-indigo-700">
+                    图 {i + 1} ↓
+                  </span>
+                </a>
+              ))}
+            </div>
+          </div>
+        )}
 
         {!extensionReady && (
           <details className="rounded-xl border border-zinc-200/80 bg-white px-3.5 py-2.5 text-xs text-zinc-600">

@@ -1,3 +1,4 @@
+import { execFile } from "child_process";
 import { mkdir, writeFile } from "fs/promises";
 import path from "path";
 import { NextResponse } from "next/server";
@@ -8,6 +9,7 @@ interface ExportAssetsBody {
   firstReplyLinks: string[];
   coverDataUrl?: string;
   sectionImages: Array<{ index: number; heading: string; dataUrl: string }>;
+  openInFinder?: boolean;
 }
 
 function decodeBase64Image(dataUrl: string): Buffer | null {
@@ -61,6 +63,13 @@ export async function POST(request: Request) {
       const filename = `${num}-section-image.png`;
       await writeFile(path.join(exportDir, filename), buf);
       savedFiles.push(filename);
+    }
+
+    // Automatically open the exported folder in Finder on macOS so user can drag images straight into X
+    if (body.openInFinder !== false && process.platform === "darwin") {
+      execFile("open", [exportDir], () => {
+        // non-blocking
+      });
     }
 
     return NextResponse.json({
