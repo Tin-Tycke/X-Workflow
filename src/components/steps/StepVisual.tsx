@@ -326,7 +326,7 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
         ctx.fillRect(0, 0, W, H);
       }
 
-      // Layout-specific graphic backdrops & visual anchors
+      // Layout-specific pure typography & minimal framing backdrops (no hardcoded topic icons)
       if (layout === "left-editorial") {
         ctx.fillStyle = theme.accent;
         ctx.fillRect(80, 96, 8, 408);
@@ -339,121 +339,55 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
         ctx.fillStyle = theme.accent;
         ctx.fillRect(100, 120, 72, 6);
       } else if (layout === "dark-app-split") {
-        // Subtle radial glow behind left app icon tile
-        const glow = ctx.createRadialGradient(295, 290, 20, 295, 290, 260);
-        glow.addColorStop(0, "rgba(129, 140, 248, 0.28)");
+        // Subtle ambient glow + vertical hairline divider separating left label column from main typography
+        const glow = ctx.createRadialGradient(260, 290, 20, 260, 290, 320);
+        glow.addColorStop(0, "rgba(129, 140, 248, 0.22)");
         glow.addColorStop(1, "rgba(129, 140, 248, 0)");
         ctx.fillStyle = glow;
         ctx.fillRect(0, 0, 620, H);
 
-        // If no brand logo uploaded, render a clean iOS-style geometric icon card on the left
-        if (!logoImgRef.current) {
-          ctx.save();
-          ctx.fillStyle = "#ffffff";
-          ctx.shadowColor = "rgba(0,0,0,0.35)";
-          ctx.shadowBlur = 36;
-          ctx.beginPath();
-          ctx.roundRect(175, 175, 230, 230, 52);
-          ctx.fill();
-          ctx.shadowBlur = 0;
-
-          ctx.strokeStyle = "#6366f1";
-          ctx.lineWidth = 10;
-          ctx.beginPath();
-          ctx.roundRect(228, 228, 124, 124, 28);
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.moveTo(262, 290);
-          ctx.lineTo(286, 314);
-          ctx.lineTo(324, 266);
-          ctx.stroke();
-          ctx.restore();
-        }
+        ctx.fillStyle = "rgba(255,255,255,0.14)";
+        ctx.fillRect(375, 110, 2, 380);
       } else if (layout === "light-logo-split") {
-        // Right-side clean rounded visual stage
-        ctx.save();
-        ctx.fillStyle = hasPhotoBg ? "rgba(255,255,255,0.12)" : "#f4f4f5";
-        ctx.beginPath();
-        ctx.roundRect(960, 84, 440, 432, 36);
-        ctx.fill();
-
-        if (!logoImgRef.current) {
-          // Draw a minimal 4-point Gemini/sparkle star badge
-          const cx = 1180;
-          const cy = 300;
-          const r = 105;
-          const grad = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
-          grad.addColorStop(0, "#4f46e5");
-          grad.addColorStop(0.5, "#ec4899");
-          grad.addColorStop(1, "#f59e0b");
-          ctx.fillStyle = grad;
-          ctx.beginPath();
-          ctx.moveTo(cx, cy - r);
-          ctx.quadraticCurveTo(cx, cy, cx + r, cy);
-          ctx.quadraticCurveTo(cx, cy, cx, cy + r);
-          ctx.quadraticCurveTo(cx, cy, cx - r, cy);
-          ctx.quadraticCurveTo(cx, cy, cx, cy - r);
-          ctx.closePath();
-          ctx.fill();
-        }
-        ctx.restore();
+        // Minimal editorial top-to-bottom breathing room with subtle horizontal accent rule
+        ctx.fillStyle = hasPhotoBg ? "rgba(255,255,255,0.28)" : "#e4e4e7";
+        ctx.fillRect(120, 396, W - 240, 2);
       } else if (layout === "dark-rings") {
-        // 4 concentric glowing rings on the right (inspired by @Tynric_carter's prompt architecture cover)
-        const cx = 1175;
-        const cy = 300;
-        const radii = [205, 152, 102, 54];
-        radii.forEach((r, idx) => {
-          const color = RING_DOT_COLORS[idx % RING_DOT_COLORS.length];
-          ctx.save();
-          ctx.strokeStyle = color;
-          ctx.lineWidth = idx === 0 ? 4 : 3.5;
-          ctx.shadowColor = color;
-          ctx.shadowBlur = 18;
-          ctx.beginPath();
-          ctx.arc(cx, cy, r, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.restore();
-        });
-        // Warm amber rule under headline area
+        // Warm amber hairline rule separating headline from subhead & colored dot keywords
         ctx.fillStyle = "#f59e0b";
-        ctx.fillRect(titleX, titleY + 34, 128, 5);
+        ctx.fillRect(titleX, titleY + 42, 140, 5);
       } else if (layout === "editorial-grid") {
-        // Subtle dot matrix backdrop
+        // Subtle dot matrix backdrop + clean magazine frame border
         if (!hasPhotoBg) {
-          ctx.fillStyle = "rgba(24,24,27,0.08)";
-          for (let gx = 40; gx < W; gx += 32) {
-            for (let gy = 40; gy < H; gy += 32) {
+          ctx.fillStyle = "rgba(24,24,27,0.07)";
+          for (let gx = 48; gx < W - 40; gx += 32) {
+            for (let gy = 48; gy < H - 40; gy += 32) {
               ctx.beginPath();
               ctx.arc(gx, gy, 1.5, 0, Math.PI * 2);
               ctx.fill();
             }
           }
         }
-        // Minimalist high-contrast bar chart visual on the right
-        const bars = [
-          { h: 250, fill: "#18181b" },
-          { h: 175, fill: "#e4e4e7" },
-          { h: 310, fill: theme.accent },
-          { h: 135, fill: "#cbd5e1" },
-        ];
-        const baseY = 475;
-        const startX = 1020;
-        bars.forEach((b, i) => {
-          ctx.fillStyle = b.fill;
-          ctx.beginPath();
-          ctx.roundRect(startX + i * 92, baseY - b.h, 64, b.h, [12, 12, 4, 4]);
-          ctx.fill();
-        });
-        ctx.fillStyle = hasPhotoBg ? "rgba(255,255,255,0.3)" : "#d4d4d8";
-        ctx.fillRect(startX - 18, baseY, 396, 3);
+        ctx.save();
+        ctx.strokeStyle = hasPhotoBg ? "rgba(255,255,255,0.25)" : "#e4e4e7";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(48, 44, W - 96, H - 88);
+        ctx.restore();
+
+        ctx.fillStyle = hasPhotoBg ? "rgba(255,255,255,0.25)" : "#e4e4e7";
+        ctx.fillRect(130, 388, W - 260, 2);
       }
 
       const align = layoutPreset.align;
 
       // 1. Badge (draggable & resizable & deletable)
       if (!hideBadge && displayBadge.trim()) {
-        ctx.fillStyle = subColor;
-        ctx.font = `600 ${badgeSize}px ${fontMeta.cssFamily}`;
+        ctx.fillStyle =
+          layout === "dark-app-split" ? theme.accent : subColor;
+        ctx.font =
+          layout === "dark-app-split"
+            ? `700 ${Math.max(badgeSize, 26)}px ${fontMeta.cssFamily}`
+            : `600 ${badgeSize}px ${fontMeta.cssFamily}`;
         ctx.textAlign = align;
         const badgeText =
           align === "center" && !hideHandle
@@ -484,18 +418,17 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
         ctx.textAlign = align;
         const maxWidth =
           layout === "dark-app-split"
+            ? 960
+            : layout === "split-card"
             ? 840
-            : layout === "light-logo-split" ||
-              layout === "dark-rings" ||
-              layout === "editorial-grid" ||
-              layout === "split-card"
-            ? 800
             : align === "center"
-            ? 1220
-            : 1140;
+            ? 1240
+            : 1220;
 
         const useTwoTone =
-          layout === "tier-verdict" || layout === "outline-pills";
+          layout === "tier-verdict" ||
+          layout === "outline-pills" ||
+          layout === "light-logo-split";
         const lines = useTwoTone
           ? splitTwoToneTitle(displayTitle).filter(Boolean)
           : wrapText(ctx, displayTitle, maxWidth);
@@ -814,6 +747,7 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
     updateCover({
       layout: nextLayout,
       theme: preset.recommendedTheme,
+      pills: undefined,
       titleX: preset.titleX,
       titleY: preset.titleY,
       titleSize: preset.titleSize,
@@ -1243,11 +1177,24 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
               <span className="w-12 text-xs text-zinc-500">标签</span>
               <input
                 type="text"
-                value={project.cover.pills ?? ""}
+                value={
+                  project.cover.pills !== undefined
+                    ? project.cover.pills
+                    : layoutPreset.defaultPills.join(" ")
+                }
                 onChange={(e) => updateCover({ pills: e.target.value })}
-                placeholder={`空格分隔（默认：${layoutPreset.defaultPills.join(" ")}）`}
+                placeholder="空格分隔，清空即隐藏标签"
                 className="min-w-[260px] flex-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs text-zinc-800 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none"
               />
+              {displayPills.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => updateCover({ pills: "" })}
+                  className="text-xs text-zinc-400 hover:text-red-600"
+                >
+                  隐藏标签
+                </button>
+              )}
             </div>
           )}
 

@@ -48,6 +48,7 @@ describe("5:2 cover layout presets (@Tynric_carter style)", () => {
       "收入账",
       "回本线",
     ]);
+    expect(parseCoverPills("", "tier-verdict")).toEqual([]);
     expect(getLayoutPreset("dark-app-split").recommendedTheme).toBe(
       "midnight-glow"
     );
