@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import {
   buildAngleOptions,
+  buildAutoFilledDraft,
   buildDefaultFormatSuggestions,
   compileIntelToReference,
   getDefaultHotTopics,
@@ -49,6 +50,7 @@ export interface WorkflowState {
   toggleIntelItem: (id: string) => void;
   addManualIntel: (title: string, snippet: string, url?: string) => void;
   commitIntelAndStartDraft: () => void;
+  autoFillDraftFromIntel: () => void;
   applyGeneratedDraft: (payload: GeneratedDraftPayload) => void;
   setMode: (mode: ContentMode) => void;
   updateBrief: (
@@ -208,25 +210,32 @@ export const useWorkflowStore = create<WorkflowState>()(
 
       pickFormat: (mode) =>
         set((state) => {
-          const meta = getContentModeMeta(mode);
-          const topicTitle =
-            state.project.selectedHotTopic?.title || state.project.topicKeyword;
+          const nextProj: ArticleProject = {
+            ...state.project,
+            mode,
+            topicStage: "research",
+          };
+          const autoFilled = buildAutoFilledDraft(nextProj);
           return {
             project: {
-              ...state.project,
-              mode,
-              activeTitle: topicTitle || state.project.activeTitle,
+              ...nextProj,
+              titleCandidates: autoFilled.titleCandidates,
+              activeTitle: autoFilled.activeTitle,
+              intro: autoFilled.intro,
+              sections: autoFilled.sections.map((s, idx) => ({
+                id: `sec-auto-${idx + 1}`,
+                heading: s.heading,
+                content: s.content,
+                imageCaption: s.imageCaption,
+              })),
+              cta: autoFilled.cta,
+              firstReplyLinks: autoFilled.firstReplyLinks ?? [],
               cover: {
                 ...state.project.cover,
-                title: topicTitle || state.project.cover.title,
-                subtitle: state.project.selectedAngle || state.project.cover.subtitle,
+                title: autoFilled.coverTitle || autoFilled.activeTitle,
+                subtitle:
+                  autoFilled.coverSubtitle || state.project.cover.subtitle,
               },
-              sections: meta.defaultSections.map((s, idx) => ({
-                id: `sec-${idx + 1}`,
-                heading: s.heading,
-                content: "",
-              })),
-              topicStage: "research",
               updatedAt: nowIso(),
             },
           };
@@ -274,18 +283,59 @@ export const useWorkflowStore = create<WorkflowState>()(
       commitIntelAndStartDraft: () =>
         set((state) => {
           const compiled = compileIntelToReference(state.project.intelItems);
-          const links = (state.project.intelItems ?? [])
-            .filter((i) => i.selected && i.url)
-            .map((i) => i.url as string);
+          const autoFilled = buildAutoFilledDraft(state.project);
           return {
             currentStep: 2,
             project: {
               ...state.project,
               referenceInput: compiled || state.project.referenceInput,
-              firstReplyLinks:
-                links.length > 0
-                  ? Array.from(new Set(links))
-                  : state.project.firstReplyLinks ?? [],
+              titleCandidates: autoFilled.titleCandidates,
+              activeTitle: autoFilled.activeTitle,
+              intro: autoFilled.intro,
+              sections: autoFilled.sections.map((s, idx) => ({
+                id: `sec-auto-${idx + 1}-${Date.now()}`,
+                heading: s.heading,
+                content: s.content,
+                imageCaption: s.imageCaption,
+              })),
+              cta: autoFilled.cta,
+              firstReplyLinks: autoFilled.firstReplyLinks ?? [],
+              cover: {
+                ...state.project.cover,
+                title: autoFilled.coverTitle || autoFilled.activeTitle,
+                subtitle:
+                  autoFilled.coverSubtitle || state.project.cover.subtitle,
+              },
+              updatedAt: nowIso(),
+            },
+          };
+        }),
+
+      autoFillDraftFromIntel: () =>
+        set((state) => {
+          const compiled = compileIntelToReference(state.project.intelItems);
+          const autoFilled = buildAutoFilledDraft(state.project);
+          return {
+            project: {
+              ...state.project,
+              referenceInput: compiled || state.project.referenceInput,
+              titleCandidates: autoFilled.titleCandidates,
+              activeTitle: autoFilled.activeTitle,
+              intro: autoFilled.intro,
+              sections: autoFilled.sections.map((s, idx) => ({
+                id: `sec-auto-${idx + 1}-${Date.now()}`,
+                heading: s.heading,
+                content: s.content,
+                imageCaption: s.imageCaption,
+              })),
+              cta: autoFilled.cta,
+              firstReplyLinks: autoFilled.firstReplyLinks ?? [],
+              cover: {
+                ...state.project.cover,
+                title: autoFilled.coverTitle || autoFilled.activeTitle,
+                subtitle:
+                  autoFilled.coverSubtitle || state.project.cover.subtitle,
+              },
               updatedAt: nowIso(),
             },
           };

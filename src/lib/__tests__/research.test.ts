@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   QUICK_HOTSPOT_TAGS,
   buildAngleOptions,
+  buildAutoFilledDraft,
   buildDefaultFormatSuggestions,
   buildDraftPrompt,
   buildIntelPrompt,
@@ -114,5 +115,28 @@ describe("research, ranked Chinese summaries, and 4-type angle helpers", () => {
     });
     expect(p).toContain("正方支持观点");
     expect(p).toContain("反方质疑");
+  });
+
+  it("auto-fills Chinese title candidates, intro, and populated sections from English topic + intel", () => {
+    const project = createSampleProject();
+    project.selectedHotTopic = getDefaultHotTopics().find((t) =>
+      t.title.includes("Nvidia")
+    )!;
+    project.intelItems = [
+      {
+        id: "i1",
+        source: "X 反方",
+        title: "东南亚云厂算力交付延迟",
+        snippet: "多个数据中心项目受影响",
+        url: "https://example.com/1",
+        selected: true,
+      },
+    ];
+    const draft = buildAutoFilledDraft(project);
+    expect(/[\u4e00-\u9fa5]/.test(draft.activeTitle)).toBe(true);
+    expect(draft.titleCandidates.length).toBe(4);
+    expect(draft.intro.length).toBeGreaterThan(20);
+    expect(draft.sections.every((s) => s.content.trim().length > 10)).toBe(true);
+    expect(draft.firstReplyLinks).toContain("https://example.com/1");
   });
 });

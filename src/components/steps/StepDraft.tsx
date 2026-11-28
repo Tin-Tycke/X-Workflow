@@ -39,6 +39,7 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
     addSection,
     updateSection,
     removeSection,
+    autoFillDraftFromIntel,
     applyGeneratedDraft,
   } = useWorkflowStore();
 
@@ -376,6 +377,15 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
                 <ImageIcon className="h-3.5 w-3.5" />
               )}
               {findingImages ? "AI 抓原文图中..." : "AI 自动配全篇原图"}
+            </button>
+
+            <button
+              type="button"
+              onClick={autoFillDraftFromIntel}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs font-medium text-indigo-700 transition hover:bg-indigo-50"
+            >
+              <Wand2 className="h-3.5 w-3.5" />
+              自动填满中文标题与初稿
             </button>
 
             <button

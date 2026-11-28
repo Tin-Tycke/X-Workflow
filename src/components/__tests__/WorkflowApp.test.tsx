@@ -63,8 +63,14 @@ describe("WorkflowApp full 7-upgrade experience", () => {
       screen.getByText("东南亚数据中心算力交付将推迟一个季度")
     ).toBeInTheDocument();
 
-    // Go to Step 2 -> Point 5: Per-section actions + AI auto-find original images
+    // Go to Step 2 -> verify Chinese title & non-empty sections are auto-filled immediately
     fireEvent.click(screen.getByText("带入资料 开始写稿"));
+    const filledState = useWorkflowStore.getState().project;
+    expect(/[\u4e00-\u9fa5]/.test(filledState.activeTitle)).toBe(true);
+    expect(filledState.sections.every((s) => s.content.trim().length > 0)).toBe(
+      true
+    );
+    expect(screen.getByText("自动填满中文标题与初稿")).toBeInTheDocument();
     expect(screen.getByText("AI 自动配全篇原图")).toBeInTheDocument();
     expect(screen.getAllByText("续写扩充").length).toBeGreaterThan(0);
     expect(screen.getAllByText("加我的观点").length).toBeGreaterThan(0);

@@ -8,6 +8,7 @@ import type {
   IntelItem,
 } from "@/types/workflow";
 import { DEFAULT_VOICE_RULES, sanitizeVoiceText } from "@/lib/styleRules";
+import { convertToTraditional } from "@/lib/scriptConvert";
 import { getContentModeMeta } from "@/lib/templates";
 
 export interface GeneratedDraftPayload {
@@ -366,9 +367,18 @@ export function buildDraftPrompt(params: {
     "无额外素材，严格只写已知的真实公开事实，不要编造体验或数字。";
 
   const rules = author.voiceRules?.trim() || DEFAULT_VOICE_RULES;
+  const audience = project.targetAudience ?? "zh-CN";
+  const languageRule =
+    audience === "en"
+      ? "【强制输出语言】全文所有字段（titleCandidates activeTitle intro sections cta coverTitle coverSubtitle）必须全部使用地道英文。"
+      : audience === "zh-TW"
+      ? "【强制输出语言】即使原始主题或情报是英文，全文所有字段（titleCandidates activeTitle intro sections cta coverTitle coverSubtitle）必须全部使用地道繁體中文，不可直接照搬英文标题。"
+      : "【强制输出语言】即使原始主题或情报是英文，全文所有字段（titleCandidates activeTitle intro sections cta coverTitle coverSubtitle）必须全部使用地道简体中文，不可直接照搬英文标题。";
 
   return [
     `按下面的写作铁律，用第一人称帮我写一篇深度 X 长文（长文才有流量，正文尽量扎实写透，建议 1500 到 2500 字，分 4 到 5 个有力度的大段落展开，结合搜集到的正反观点与具体场景，不要水字数，不要整齐分点排比）。`,
+    "",
+    languageRule,
     "",
     `【必须严格遵守的口吻与铁律】`,
     rules,
@@ -522,4 +532,144 @@ export function compileIntelToReference(items: IntelItem[]): string {
         }\n${item.snippet}${item.url ? `\n出处：${item.url}` : ""}`
     )
     .join("\n\n");
+}
+
+export function buildAutoFilledDraft(
+  project: ArticleProject
+): GeneratedDraftPayload {
+  const hot = project.selectedHotTopic;
+  const rawTopic = hot?.title || project.topicKeyword || "最新热点追踪";
+  const hasZhInRaw = /[\u4e00-\u9fa5]/.test(rawTopic);
+  const zhCore = (
+    hot?.zhSummary && /[\u4e00-\u9fa5]/.test(hot.zhSummary)
+      ? hot.zhSummary.split(/[。！？]/)[0]
+      : hasZhInRaw
+      ? rawTopic
+      : `关于「${rawTopic.slice(0, 36)}」的最新一线动态`
+  )
+    .replace(/^英文一手热点（[^）]+）：/, "")
+    .replace(/^中文热点快讯（[^）]+）：/, "")
+    .replace(/·/g, " ")
+    .trim();
+
+  const shortCore = zhCore.slice(0, 26);
+  const angle = (project.selectedAngle || project.angleInput || "").replace(
+    /·/g,
+    " "
+  );
+
+  const selectedIntel = (project.intelItems ?? []).filter((i) => i.selected);
+  const proIntel = selectedIntel.filter(
+    (i) => i.source === "X 正方" || i.source === "新闻资讯" || i.source === "Hacker News"
+  );
+  const conIntel = selectedIntel.filter(
+    (i) => i.source === "X 反方" || i.source === "Reddit"
+  );
+  const extraIntel = selectedIntel.filter(
+    (i) => !proIntel.includes(i) && !conIntel.includes(i)
+  );
+
+  const titleCandidates = [
+    `${shortCore} 这事比表面严重得多`,
+    `别只看热闹 ${shortCore} 背后真正变天的是什么`,
+    `我扒完一手出处后对「${shortCore.slice(0, 14)}」的真实判断`,
+    `${shortCore} 对普通人和行业到底意味着什么`,
+  ].map(sanitizeVoiceText);
+
+  const intro = sanitizeVoiceText(
+    `${zhCore}。${
+      angle ? `我顺着「${angle}」把一手出处和社区讨论翻了一遍，` : "我把一手出处和正反讨论翻了一遍，"
+    }结论很明确：这不是一次常规更新，而是格局直接改写的信号。`
+  );
+
+  const formatIntelLines = (list: IntelItem[], fallback: string) =>
+    list.length > 0
+      ? list
+          .slice(0, 3)
+          .map((item) => `${item.title}：${item.snippet}`)
+          .join("\n\n")
+      : fallback;
+
+  const sections: GeneratedDraftPayload["sections"] = [
+    {
+      heading: "先看核实过的一手事实",
+      content: sanitizeVoiceText(
+        formatIntelLines(
+          proIntel.length > 0 ? proIntel : selectedIntel,
+          `${zhCore}。原始报道与官方出处已经给出明确信号，接下来会直接影响上下游成本和产品节奏。`
+        )
+      ),
+      imageCaption: hot?.source ? `建议截取 ${hot.source} 原文关键段落或数据图` : "建议配一手原文截图",
+    },
+    {
+      heading: "社区正反交锋 反对者到底在担心什么",
+      content: sanitizeVoiceText(
+        formatIntelLines(
+          conIntel,
+          `支持者看到的是效率与先发红利，但反对声音集中在落地成本、合规风险以及短期过度炒作。把两边论据放一起看，真正的分歧在于谁来承担试错代价。`
+        )
+      ),
+      imageCaption: "建议截取 X 或 Reddit 高赞正反评论合图",
+    },
+    {
+      heading: "落到具体场景 对你我的真实影响",
+      content: sanitizeVoiceText(
+        formatIntelLines(
+          extraIntel,
+          `放到日常工作流和真实决策里看，这件事最直接的影响不是多了一个新名词，而是旧做法的性价比开始快速掉队。提前把信源和工具链换掉的人会先拿到红利。`
+        )
+      ),
+      imageCaption: "建议配真实实测或对比数据截图",
+    },
+  ];
+
+  const cta = sanitizeVoiceText(
+    "风向已经变了，继续按老一套观望只会越落越远。"
+  );
+
+  const links = Array.from(
+    new Set(
+      [
+        hot?.url,
+        ...selectedIntel.map((i) => i.url),
+        ...(project.firstReplyLinks ?? []),
+      ].filter((u): u is string => Boolean(u))
+    )
+  );
+
+  const rawPayload: GeneratedDraftPayload = {
+    titleCandidates,
+    activeTitle: titleCandidates[0],
+    intro,
+    sections,
+    cta,
+    firstReplyLinks: links,
+    coverTitle: shortCore.slice(0, 16),
+    coverSubtitle: angle ? angle.slice(0, 24) : "一手出处核查与真实判断",
+  };
+
+  if (project.targetAudience === "zh-TW") {
+    return {
+      ...rawPayload,
+      titleCandidates: rawPayload.titleCandidates.map(convertToTraditional),
+      activeTitle: convertToTraditional(rawPayload.activeTitle),
+      intro: convertToTraditional(rawPayload.intro),
+      sections: rawPayload.sections.map((s) => ({
+        heading: convertToTraditional(s.heading),
+        content: convertToTraditional(s.content),
+        imageCaption: s.imageCaption
+          ? convertToTraditional(s.imageCaption)
+          : undefined,
+      })),
+      cta: convertToTraditional(rawPayload.cta),
+      coverTitle: rawPayload.coverTitle
+        ? convertToTraditional(rawPayload.coverTitle)
+        : undefined,
+      coverSubtitle: rawPayload.coverSubtitle
+        ? convertToTraditional(rawPayload.coverSubtitle)
+        : undefined,
+    };
+  }
+
+  return rawPayload;
 }
