@@ -439,6 +439,22 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
 
   useEffect(() => {
     drawCover(true);
+    // Keep project.cover.dataUrl automatically synced so Step 4 / X extension always has the latest 5:2 PNG
+    const timer = setTimeout(() => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      try {
+        drawCover(false);
+        const synced = canvas.toDataURL("image/png");
+        if (synced && synced !== project.cover.dataUrl) {
+          updateCover({ dataUrl: synced });
+        }
+        drawCover(true);
+      } catch {
+        // ignore in jsdom
+      }
+    }, 600);
+    return () => clearTimeout(timer);
   }, [
     theme,
     layout,
