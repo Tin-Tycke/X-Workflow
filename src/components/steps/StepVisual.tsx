@@ -188,6 +188,7 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
   const [generatingCover, setGeneratingCover] = useState(false);
   const [randomizingCopy, setRandomizingCopy] = useState(false);
   const [activeDrag, setActiveDrag] = useState<DragTarget | null>(null);
+  const [selectedTarget, setSelectedTarget] = useState<DragTarget>("title");
   const [hoverTarget, setHoverTarget] = useState<DragTarget | null>(null);
   const [coverNotice, setCoverNotice] = useState<string | null>(null);
   const [copiedArtPrompt, setCopiedArtPrompt] = useState(false);
@@ -201,11 +202,9 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
     COVER_FONTS[0];
 
   const defaults = getDefaultCoords(layout);
-  const displayTitle =
-    project.cover.title || project.activeTitle || "输入 5:2 封面主标题";
-  const displaySubtitle =
-    project.cover.subtitle || "简洁副标题 一眼看懂核心判断";
-  const displayBadge = project.cover.badge || "X-WORKFLOW";
+  const displayTitle = project.cover.title;
+  const displaySubtitle = project.cover.subtitle;
+  const displayBadge = project.cover.badge;
   const aiBgDataUrl = project.cover.aiBgDataUrl;
   const brandLogoDataUrl = project.cover.brandLogoDataUrl;
 
@@ -215,12 +214,20 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
 
   const titleSize =
     project.cover.titleSize ?? (layout === "center-hero" ? 72 : 66);
+  const subtitleSize = project.cover.subtitleSize ?? 28;
+  const badgeSize = project.cover.badgeSize ?? 22;
+
   const titleX = project.cover.titleX ?? defaults.titleX;
   const titleY = project.cover.titleY ?? defaults.titleY;
   const subtitleX = project.cover.subtitleX ?? defaults.subtitleX;
   const subtitleY = project.cover.subtitleY ?? defaults.subtitleY;
   const badgeX = project.cover.badgeX ?? defaults.badgeX;
   const badgeY = project.cover.badgeY ?? defaults.badgeY;
+
+  const hideTitle = Boolean(project.cover.hideTitle);
+  const hideSubtitle = Boolean(project.cover.hideSubtitle);
+  const hideBadge = Boolean(project.cover.hideBadge);
+  const hideHandle = Boolean(project.cover.hideHandle);
   const hideText = Boolean(project.cover.hideText);
 
   useEffect(() => {
@@ -315,65 +322,73 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
 
       const align = layout === "center-hero" ? "center" : "left";
 
-      // 1. Badge (draggable)
-      ctx.fillStyle = subColor;
-      ctx.font = `600 22px ${fontMeta.cssFamily}`;
-      ctx.textAlign = align;
-      const badgeText =
-        layout === "center-hero"
-          ? `${displayBadge}   ${author.handle}`
-          : displayBadge;
-      ctx.fillText(badgeText, badgeX, badgeY);
-      const badgeW = Math.max(120, ctx.measureText(badgeText).width);
-      boxes.push({
-        target: "badge",
-        x: align === "center" ? badgeX - badgeW / 2 - 12 : badgeX - 12,
-        y: badgeY - 28,
-        w: badgeW + 24,
-        h: 40,
-      });
+      // 1. Badge (draggable & resizable & deletable)
+      if (!hideBadge && displayBadge.trim()) {
+        ctx.fillStyle = subColor;
+        ctx.font = `600 ${badgeSize}px ${fontMeta.cssFamily}`;
+        ctx.textAlign = align;
+        const badgeText =
+          layout === "center-hero" && !hideHandle
+            ? `${displayBadge}   ${author.handle}`
+            : displayBadge;
+        ctx.fillText(badgeText, badgeX, badgeY);
+        const badgeW = Math.max(80, ctx.measureText(badgeText).width);
+        boxes.push({
+          target: "badge",
+          x: align === "center" ? badgeX - badgeW / 2 - 12 : badgeX - 12,
+          y: badgeY - badgeSize - 6,
+          w: badgeW + 24,
+          h: badgeSize + 18,
+        });
+      }
 
-      if (layout !== "center-hero") {
+      if (layout !== "center-hero" && !hideHandle && author.handle.trim()) {
+        ctx.fillStyle = subColor;
+        ctx.font = `600 ${badgeSize}px ${fontMeta.cssFamily}`;
         ctx.textAlign = "right";
         ctx.fillText(author.handle, W - 90, 100);
       }
 
-      // 2. Main Title (draggable)
-      const titleWeight = fontMeta.id === "impact" ? "900" : "700";
-      ctx.fillStyle = textColor;
-      ctx.font = `${titleWeight} ${titleSize}px ${fontMeta.cssFamily}`;
-      ctx.textAlign = align;
-      const maxWidth =
-        layout === "split-card" ? 860 : layout === "center-hero" ? 1160 : 1140;
-      const lines = wrapText(ctx, displayTitle, maxWidth);
-      const lineHeight = Math.round(titleSize * 1.28);
-      let maxLineW = 200;
-      lines.forEach((line, i) => {
-        ctx.fillText(line, titleX, titleY + i * lineHeight);
-        maxLineW = Math.max(maxLineW, ctx.measureText(line).width);
-      });
-      const totalTitleH = lines.length * lineHeight;
-      boxes.push({
-        target: "title",
-        x: align === "center" ? titleX - maxLineW / 2 - 16 : titleX - 16,
-        y: titleY - titleSize,
-        w: maxLineW + 32,
-        h: totalTitleH + 20,
-      });
+      // 2. Main Title (draggable & resizable & deletable)
+      if (!hideTitle && displayTitle.trim()) {
+        const titleWeight = fontMeta.id === "impact" ? "900" : "700";
+        ctx.fillStyle = textColor;
+        ctx.font = `${titleWeight} ${titleSize}px ${fontMeta.cssFamily}`;
+        ctx.textAlign = align;
+        const maxWidth =
+          layout === "split-card" ? 860 : layout === "center-hero" ? 1160 : 1140;
+        const lines = wrapText(ctx, displayTitle, maxWidth);
+        const lineHeight = Math.round(titleSize * 1.28);
+        let maxLineW = 140;
+        lines.forEach((line, i) => {
+          ctx.fillText(line, titleX, titleY + i * lineHeight);
+          maxLineW = Math.max(maxLineW, ctx.measureText(line).width);
+        });
+        const totalTitleH = lines.length * lineHeight;
+        boxes.push({
+          target: "title",
+          x: align === "center" ? titleX - maxLineW / 2 - 16 : titleX - 16,
+          y: titleY - titleSize,
+          w: maxLineW + 32,
+          h: totalTitleH + 20,
+        });
+      }
 
-      // 3. Subtitle (draggable)
-      ctx.fillStyle = subColor;
-      ctx.font = `400 28px ${fontMeta.cssFamily}`;
-      ctx.textAlign = align;
-      ctx.fillText(displaySubtitle, subtitleX, subtitleY);
-      const subW = Math.max(160, ctx.measureText(displaySubtitle).width);
-      boxes.push({
-        target: "subtitle",
-        x: align === "center" ? subtitleX - subW / 2 - 12 : subtitleX - 12,
-        y: subtitleY - 32,
-        w: subW + 24,
-        h: 46,
-      });
+      // 3. Subtitle (draggable & resizable & deletable)
+      if (!hideSubtitle && displaySubtitle.trim()) {
+        ctx.fillStyle = subColor;
+        ctx.font = `400 ${subtitleSize}px ${fontMeta.cssFamily}`;
+        ctx.textAlign = align;
+        ctx.fillText(displaySubtitle, subtitleX, subtitleY);
+        const subW = Math.max(100, ctx.measureText(displaySubtitle).width);
+        boxes.push({
+          target: "subtitle",
+          x: align === "center" ? subtitleX - subW / 2 - 12 : subtitleX - 12,
+          y: subtitleY - subtitleSize - 4,
+          w: subW + 24,
+          h: subtitleSize + 18,
+        });
+      }
     }
 
     // 4. Brand Logo (draggable)
@@ -440,8 +455,14 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
     titleSize,
     subtitleX,
     subtitleY,
+    subtitleSize,
     badgeX,
     badgeY,
+    badgeSize,
+    hideTitle,
+    hideSubtitle,
+    hideBadge,
+    hideHandle,
     hideText,
     imgVersion,
     activeDrag,
@@ -481,6 +502,7 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
     const pt = toCanvasCoords(e);
     const hit = hitTest(pt.x, pt.y);
     if (!hit) return;
+    setSelectedTarget(hit);
     const anchor = getTargetAnchor(hit);
     dragRef.current = {
       target: hit,
@@ -542,8 +564,15 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
       titleSize: layout === "center-hero" ? 72 : 66,
       subtitleX: coords.subtitleX,
       subtitleY: coords.subtitleY,
+      subtitleSize: 28,
       badgeX: coords.badgeX,
       badgeY: coords.badgeY,
+      badgeSize: 22,
+      hideTitle: false,
+      hideSubtitle: false,
+      hideBadge: false,
+      hideHandle: false,
+      hideText: false,
       brandLogoX: 1160,
       brandLogoY: 200,
       brandLogoSize: 200,
@@ -943,21 +972,6 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
                 {f.name}
               </button>
             ))}
-            <div className="ml-auto flex items-center gap-1.5 text-xs text-zinc-500">
-              <span>字号</span>
-              <input
-                type="range"
-                min={42}
-                max={96}
-                value={titleSize}
-                onChange={(e) =>
-                  updateCover({ titleSize: Number(e.target.value) })
-                }
-                aria-label="主标题字号"
-                className="w-20 accent-indigo-600"
-              />
-              <span className="w-9 text-[11px]">{titleSize}px</span>
-            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -1088,47 +1102,170 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
           </div>
         </div>
 
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs text-zinc-500">
-            封面文字（支持 AI 随机换一版文案与风格）
+            封面元素编辑（可单独调字号，不要的文字可直接删掉）
           </span>
-          <button
-            type="button"
-            disabled={randomizingCopy}
-            onClick={() => void handleAiRandomizeCopy()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-50"
-          >
-            {randomizingCopy ? (
-              <Loader2 className="h-3 w-3 animate-spin" />
-            ) : (
-              <Shuffle className="h-3 w-3" />
-            )}
-            AI 随机换风格与文案
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => updateCover({ hideHandle: !hideHandle })}
+              className={`rounded-lg border px-2.5 py-1 text-xs transition ${
+                hideHandle
+                  ? "border-zinc-200 bg-zinc-100 text-zinc-400 line-through"
+                  : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50"
+              }`}
+            >
+              {hideHandle ? "恢复作者名" : "删除作者名"}
+            </button>
+            <button
+              type="button"
+              disabled={randomizingCopy}
+              onClick={() => void handleAiRandomizeCopy()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-50"
+            >
+              {randomizingCopy ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <Shuffle className="h-3 w-3" />
+              )}
+              AI 随机换风格与文案
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <input
-            type="text"
-            value={project.cover.title}
-            onChange={(e) => updateCover({ title: e.target.value })}
-            placeholder="封面主标题"
-            className="rounded-xl border border-zinc-200 bg-zinc-50/60 px-3 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
-          />
-          <input
-            type="text"
-            value={project.cover.subtitle}
-            onChange={(e) => updateCover({ subtitle: e.target.value })}
-            placeholder="封面副标题"
-            className="rounded-xl border border-zinc-200 bg-zinc-50/60 px-3 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
-          />
-          <input
-            type="text"
-            value={project.cover.badge}
-            onChange={(e) => updateCover({ badge: e.target.value })}
-            placeholder="角标文字"
-            className="rounded-xl border border-zinc-200 bg-zinc-50/60 px-3 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
-          />
+          {/* Title Card */}
+          <div
+            className={`space-y-2 rounded-xl border p-3 transition ${
+              selectedTarget === "title"
+                ? "border-indigo-300 bg-indigo-50/20"
+                : "border-zinc-200 bg-zinc-50/40"
+            }`}
+          >
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="font-medium text-zinc-700">主标题</span>
+              <button
+                type="button"
+                onClick={() => updateCover({ hideTitle: !hideTitle })}
+                className="text-zinc-400 hover:text-red-600"
+              >
+                {hideTitle ? "恢复" : "删除"}
+              </button>
+            </div>
+            <input
+              type="text"
+              value={project.cover.title}
+              onChange={(e) =>
+                updateCover({ title: e.target.value, hideTitle: false })
+              }
+              placeholder="封面主标题（清空即隐藏）"
+              className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none"
+            />
+            <div className="flex items-center gap-2 text-[11px] text-zinc-500">
+              <span>字号</span>
+              <input
+                type="range"
+                min={36}
+                max={100}
+                value={titleSize}
+                onChange={(e) =>
+                  updateCover({ titleSize: Number(e.target.value) })
+                }
+                aria-label="主标题字号"
+                className="flex-1 accent-indigo-600"
+              />
+              <span className="w-8 text-right">{titleSize}</span>
+            </div>
+          </div>
+
+          {/* Subtitle Card */}
+          <div
+            className={`space-y-2 rounded-xl border p-3 transition ${
+              selectedTarget === "subtitle"
+                ? "border-indigo-300 bg-indigo-50/20"
+                : "border-zinc-200 bg-zinc-50/40"
+            }`}
+          >
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="font-medium text-zinc-700">副标题（小字）</span>
+              <button
+                type="button"
+                onClick={() => updateCover({ hideSubtitle: !hideSubtitle })}
+                className="text-zinc-400 hover:text-red-600"
+              >
+                {hideSubtitle ? "恢复" : "删除"}
+              </button>
+            </div>
+            <input
+              type="text"
+              value={project.cover.subtitle}
+              onChange={(e) =>
+                updateCover({ subtitle: e.target.value, hideSubtitle: false })
+              }
+              placeholder="封面副标题（清空即隐藏）"
+              className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none"
+            />
+            <div className="flex items-center gap-2 text-[11px] text-zinc-500">
+              <span>字号</span>
+              <input
+                type="range"
+                min={16}
+                max={60}
+                value={subtitleSize}
+                onChange={(e) =>
+                  updateCover({ subtitleSize: Number(e.target.value) })
+                }
+                aria-label="副标题字号"
+                className="flex-1 accent-indigo-600"
+              />
+              <span className="w-8 text-right">{subtitleSize}</span>
+            </div>
+          </div>
+
+          {/* Badge Card */}
+          <div
+            className={`space-y-2 rounded-xl border p-3 transition ${
+              selectedTarget === "badge"
+                ? "border-indigo-300 bg-indigo-50/20"
+                : "border-zinc-200 bg-zinc-50/40"
+            }`}
+          >
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="font-medium text-zinc-700">角标文字</span>
+              <button
+                type="button"
+                onClick={() => updateCover({ hideBadge: !hideBadge })}
+                className="text-zinc-400 hover:text-red-600"
+              >
+                {hideBadge ? "恢复" : "删除"}
+              </button>
+            </div>
+            <input
+              type="text"
+              value={project.cover.badge}
+              onChange={(e) =>
+                updateCover({ badge: e.target.value, hideBadge: false })
+              }
+              placeholder="角标文字（清空即隐藏）"
+              className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none"
+            />
+            <div className="flex items-center gap-2 text-[11px] text-zinc-500">
+              <span>字号</span>
+              <input
+                type="range"
+                min={14}
+                max={44}
+                value={badgeSize}
+                onChange={(e) =>
+                  updateCover({ badgeSize: Number(e.target.value) })
+                }
+                aria-label="角标字号"
+                className="flex-1 accent-indigo-600"
+              />
+              <span className="w-8 text-right">{badgeSize}</span>
+            </div>
+          </div>
         </div>
       </section>
 

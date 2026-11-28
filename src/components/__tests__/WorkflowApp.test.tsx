@@ -90,6 +90,9 @@ describe("WorkflowApp full 7-upgrade experience", () => {
     expect(screen.getByText("主体 Logo")).toBeInTheDocument();
     expect(screen.getByText("重置位置")).toBeInTheDocument();
     expect(screen.getByLabelText("主标题字号")).toBeInTheDocument();
+    expect(screen.getByLabelText("副标题字号")).toBeInTheDocument();
+    expect(screen.getByLabelText("角标字号")).toBeInTheDocument();
+    expect(screen.getByText("删除作者名")).toBeInTheDocument();
     expect(screen.getByText("AI 随机换风格与文案")).toBeInTheDocument();
     expect(screen.getByText("纯 AI 画面（不叠加文字）")).toBeInTheDocument();
     expect(screen.getByText("下载 5:2 高清封面 PNG")).toBeInTheDocument();

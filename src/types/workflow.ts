@@ -154,8 +154,14 @@ export interface CoverConfig {
   titleSize?: number;
   subtitleX?: number;
   subtitleY?: number;
+  subtitleSize?: number;
   badgeX?: number;
   badgeY?: number;
+  badgeSize?: number;
+  hideTitle?: boolean;
+  hideSubtitle?: boolean;
+  hideBadge?: boolean;
+  hideHandle?: boolean;
   hideText?: boolean;
   dataUrl?: string;
 }
