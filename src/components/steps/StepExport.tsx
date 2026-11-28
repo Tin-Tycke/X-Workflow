@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertCircle,
   Check,
@@ -12,11 +12,17 @@ import {
   Languages,
   Link2,
   Loader2,
+  Puzzle,
   Wand2,
 } from "lucide-react";
 import { exportToDocxBlob, exportToMarkdown } from "@/lib/exporter";
 import { validateProviderConfig } from "@/lib/providers";
-import { formatXPostBody, runPublishChecks } from "@/lib/publishing";
+import {
+  formatXArticleBodyOnly,
+  formatXArticleHtml,
+  formatXPostBody,
+  runPublishChecks,
+} from "@/lib/publishing";
 import type { GeneratedDraftPayload } from "@/lib/research";
 import { sanitizeVoiceText } from "@/lib/styleRules";
 import { useSettingsStore } from "@/store/useSettingsStore";
@@ -38,8 +44,10 @@ export function StepExport() {
   const isApiReady =
     collabMode === "api" && validateProviderConfig(currentProvider).valid;
 
+  const [copiedTitle, setCopiedTitle] = useState(false);
   const [copiedBody, setCopiedBody] = useState(false);
   const [copiedLinks, setCopiedLinks] = useState(false);
+  const [extensionReady, setExtensionReady] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [packing, setPacking] = useState(false);
   const [localizing, setLocalizing] = useState(false);
@@ -50,8 +58,21 @@ export function StepExport() {
     error?: string;
   } | null>(null);
 
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.data?.type === "X_WORKFLOW_EXTENSION_READY") {
+        setExtensionReady(true);
+      }
+    };
+    window.addEventListener("message", onMessage);
+    window.postMessage({ type: "X_WORKFLOW_PING" }, "*");
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
+
   const report = runPublishChecks(project);
   const xBody = formatXPostBody(project);
+  const xBodyOnly = formatXArticleBodyOnly(project);
+  const xBodyHtml = formatXArticleHtml(project);
   const markdown = exportToMarkdown(project, author.handle);
   const attachedImages = project.sections
     .map((s, idx) => ({
@@ -135,25 +156,73 @@ export function StepExport() {
     }
   };
 
-  const handleCopyXBody = async () => {
+  const copyRichArticleBody = async () => {
     try {
-      await navigator.clipboard.writeText(xBody);
+      if (
+        typeof ClipboardItem !== "undefined" &&
+        navigator.clipboard?.write
+      ) {
+        const htmlBlob = new Blob([xBodyHtml], { type: "text/html" });
+        const textBlob = new Blob([xBodyOnly], { type: "text/plain" });
+        await navigator.clipboard.write([
+          new ClipboardItem({
+            "text/html": htmlBlob,
+            "text/plain": textBlob,
+          }),
+        ]);
+      } else {
+        await navigator.clipboard.writeText(xBodyOnly);
+      }
       setCopiedBody(true);
-      setTimeout(() => setCopiedBody(false), 2000);
+      setTimeout(() => setCopiedBody(false), 2500);
     } catch {
-      setCopiedBody(false);
+      try {
+        await navigator.clipboard.writeText(xBodyOnly);
+        setCopiedBody(true);
+        setTimeout(() => setCopiedBody(false), 2500);
+      } catch {
+        setCopiedBody(false);
+      }
     }
   };
 
-  const handleCopyAndOpenXArticles = async () => {
+  const handleCopyTitleOnly = async () => {
     try {
-      await navigator.clipboard.writeText(xBody);
-      setCopiedBody(true);
-      setTimeout(() => setCopiedBody(false), 2000);
+      await navigator.clipboard.writeText(project.activeTitle.trim());
+      setCopiedTitle(true);
+      setTimeout(() => setCopiedTitle(false), 2000);
     } catch {
-      // continue opening X
+      setCopiedTitle(false);
     }
-    window.open("https://x.com/compose/articles", "_blank", "noopener,noreferrer");
+  };
+
+  const handleCopyXBody = async () => {
+    await copyRichArticleBody();
+  };
+
+  const handleCopyAndOpenXArticles = async () => {
+    // 1. Push structured payload to local Chrome extension if installed
+    window.postMessage(
+      {
+        type: "X_WORKFLOW_PUSH_TO_X",
+        payload: {
+          title: project.activeTitle.trim(),
+          bodyHtml: xBodyHtml,
+          bodyPlain: xBodyOnly,
+          coverDataUrl: project.cover.dataUrl || project.cover.aiBgDataUrl,
+          sectionImages: attachedImages,
+        },
+      },
+      "*"
+    );
+    // 2. Also copy Rich-Text HTML (with H2 headings + paragraphs) to clipboard
+    await copyRichArticleBody();
+    // 3. Open X Articles composer
+    window.open(
+      "https://x.com/compose/articles",
+      "_blank",
+      "noopener,noreferrer"
+    );
   };
 
   const handleExportLocalAssetPack = async () => {
@@ -342,23 +411,82 @@ export function StepExport() {
         )}
       </section>
 
-      {/* One-Click Go to X Articles + Local Image Pack (Solves X image paste limitation) */}
+      {/* One-Click Go to X Articles + Chrome Extension Auto-Fill + Rich-Text H2 Copy */}
       <section className="space-y-4 rounded-2xl border border-indigo-200/80 bg-indigo-50/40 p-5">
-        <div>
-          <h3 className="text-sm font-semibold text-zinc-900">
-            一键去 X 平台写文章（解决 X 长文图片必须本地上传）
-          </h3>
-          <p className="mt-1 text-xs text-zinc-600">
-            先点「生成本地图片发稿包」把 5:2 封面和全部脱敏截图按 00 01 02 编号存进本机文件夹，再点「复制正文并去 X 写文章」粘贴正文、按编号直接拖图上传。
-          </p>
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-zinc-900">
+              一键去 X 平台写文章（自动分标题 + H2 小标题 + 5:2 封面）
+            </h3>
+            <p className="mt-1 text-xs text-zinc-600">
+              已升级为 **富文本 HTML 复制**（粘贴到「开始撰写」自动识别 H2 小标题与分段），加载本机 Chrome 扩展后可全自动填入标题、正文与 5:2 封面。
+            </p>
+          </div>
+          <span
+            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium ${
+              extensionReady
+                ? "bg-emerald-100 text-emerald-800"
+                : "bg-zinc-100 text-zinc-600"
+            }`}
+          >
+            <Puzzle className="h-3 w-3" />
+            {extensionReady ? "自动填稿扩展已连接" : "扩展未加载（支持手动富文本粘贴）"}
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
+            onClick={() => void handleCopyAndOpenXArticles()}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 px-4 py-2 text-xs font-medium text-white transition hover:bg-zinc-800"
+          >
+            {extensionReady
+              ? "一键全自动填入 X 文章"
+              : "复制富文本正文并去 X 写文章"}
+            <ExternalLink className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleCopyTitleOnly()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50"
+          >
+            {copiedTitle ? (
+              <>
+                <Check className="h-3.5 w-3.5 text-emerald-600" />
+                已复制主标题
+              </>
+            ) : (
+              <>
+                <Copy className="h-3.5 w-3.5" />
+                单独复制主标题
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleCopyXBody()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50"
+          >
+            {copiedBody ? (
+              <>
+                <Check className="h-3.5 w-3.5 text-emerald-600" />
+                已复制富文本正文（含 H2）
+              </>
+            ) : (
+              <>
+                <Copy className="h-3.5 w-3.5" />
+                复制富文本正文（含 H2）
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={() => void handleExportLocalAssetPack()}
             disabled={packing}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-white px-4 py-2 text-xs font-medium text-indigo-700 transition hover:bg-indigo-50 disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-white px-3.5 py-2 text-xs font-medium text-indigo-700 transition hover:bg-indigo-50 disabled:opacity-60"
           >
             {packing ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -367,16 +495,20 @@ export function StepExport() {
             )}
             生成本地图片发稿包（{attachedImages.length + (project.cover.dataUrl ? 1 : 0)} 张图）
           </button>
-
-          <button
-            type="button"
-            onClick={() => void handleCopyAndOpenXArticles()}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 px-4 py-2 text-xs font-medium text-white transition hover:bg-zinc-800"
-          >
-            复制正文并去 X 写文章
-            <ExternalLink className="h-3.5 w-3.5" />
-          </button>
         </div>
+
+        {!extensionReady && (
+          <details className="rounded-xl border border-zinc-200/80 bg-white px-3.5 py-2.5 text-xs text-zinc-600">
+            <summary className="cursor-pointer select-none font-medium text-zinc-800">
+              想实现打开 X 后「自动填标题 + 自动贴正文 + 自动传 5:2 封面」？（15 秒加载本机扩展）
+            </summary>
+            <ol className="mt-2 list-decimal space-y-1 pl-4 text-[11px] leading-relaxed text-zinc-500">
+              <li>在 Chrome 地址栏打开 <code className="rounded bg-zinc-100 px-1 text-zinc-800">chrome://extensions</code>，打开右上角「开发者模式」。</li>
+              <li>点击「加载已解压的扩展程序」，选择项目里的 <code className="rounded bg-zinc-100 px-1 text-zinc-800">X-Workflow/chrome-extension</code> 文件夹。</li>
+              <li>刷新本页后上方会变为「自动填稿扩展已连接」，点「一键全自动填入 X 文章」即可全自动填完。</li>
+            </ol>
+          </details>
+        )}
 
         {packResult?.dir && (
           <div className="space-y-1 rounded-xl border border-emerald-200 bg-white px-3.5 py-2.5 text-xs text-emerald-900">

@@ -36,6 +36,65 @@ export function formatXPostBody(project: ArticleProject): string {
   return parts.join("\n\n").trim();
 }
 
+export function formatXArticleBodyOnly(project: ArticleProject): string {
+  const parts: string[] = [];
+  if (project.intro.trim()) {
+    parts.push(project.intro.trim());
+  }
+  for (const sec of project.sections) {
+    if (sec.heading.trim()) {
+      parts.push(sec.heading.trim());
+    }
+    if (sec.content.trim()) {
+      parts.push(sec.content.trim());
+    }
+  }
+  if (project.cta.trim()) {
+    parts.push(project.cta.trim());
+  }
+  return parts.join("\n\n").trim();
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+export function formatXArticleHtml(project: ArticleProject): string {
+  const blocks: string[] = [];
+
+  const pushParagraphs = (raw: string) => {
+    for (const para of raw.split(/\n+/)) {
+      const clean = para.trim();
+      if (clean) {
+        blocks.push(`<p>${escapeHtml(clean)}</p>`);
+      }
+    }
+  };
+
+  if (project.intro.trim()) {
+    pushParagraphs(project.intro);
+  }
+
+  for (const sec of project.sections) {
+    if (sec.heading.trim()) {
+      blocks.push(`<h2>${escapeHtml(sec.heading.trim())}</h2>`);
+    }
+    if (sec.content.trim()) {
+      pushParagraphs(sec.content);
+    }
+  }
+
+  if (project.cta.trim()) {
+    pushParagraphs(project.cta);
+  }
+
+  return blocks.join("\n");
+}
+
 export function runPublishChecks(project: ArticleProject): PublishCheckReport {
   const body = formatXPostBody(project);
   const violations = checkVoiceViolations(body);

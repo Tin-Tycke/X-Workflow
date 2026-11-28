@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "X-Workflow 一键自动填稿助手 (X Articles)",
+  "version": "0.1.0",
+  "description": "将本地 X-Workflow 的 5:2 封面、主标题、带 H2 小标题的富文本正文与配图一键自动填入 X Articles 编辑器",
+  "permissions": ["storage"],
+  "content_scripts": [
+    {
+      "matches": ["http://localhost:3000/*", "http://127.0.0.1:3000/*"],
+      "js": ["bridge-localhost.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://x.com/*", "https://twitter.com/*"],
+      "js": ["autofill-x.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

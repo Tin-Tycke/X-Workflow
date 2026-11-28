@@ -1,14 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { formatXPostBody, runPublishChecks } from "@/lib/publishing";
+import {
+  formatXArticleBodyOnly,
+  formatXArticleHtml,
+  formatXPostBody,
+  runPublishChecks,
+} from "@/lib/publishing";
 import { createSampleProject } from "@/lib/templates";
 
 describe("social_publishing pre-flight checks", () => {
-  it("passes all error-level checks for clean voice-compliant project", () => {
+  it("passes all error-level checks and formats Rich-Text H2 HTML without duplicating main title", () => {
     const project = createSampleProject();
     const report = runPublishChecks(project);
     expect(report.ready).toBe(true);
     expect(report.totalCount).toBe(6);
     expect(formatXPostBody(project)).toContain(project.activeTitle);
+
+    const html = formatXArticleHtml(project);
+    expect(html).toContain(`<h2>${project.sections[0].heading}</h2>`);
+    expect(html).toContain("<p>");
+    expect(html).not.toContain(project.activeTitle);
+    expect(formatXArticleBodyOnly(project)).not.toContain(project.activeTitle);
   });
 
   it("flags middle dots, AI slop, bad endings, and inline body links", () => {

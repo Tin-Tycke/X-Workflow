@@ -1,0 +1,201 @@
+// Runs on https://x.com/compose/articles* to auto-fill Title, 5:2 Cover, and Rich-Text H2 Body
+(function () {
+  function dataUrlToFile(dataUrl, filename) {
+    const arr = dataUrl.split(",");
+    const mimeMatch = arr[0].match(/:(.*?);/);
+    const mime = mimeMatch ? mimeMatch[1] : "image/png";
+    const bstr = atob(arr[1]);
+    let n = bstr.length;
+    const u8arr = new Uint8Array(n);
+    while (n--) {
+      u8arr[n] = bstr.charCodeAt(n);
+    }
+    return new File([u8arr], filename, { type: mime });
+  }
+
+  function findTitleElement() {
+    const candidates = Array.from(
+      document.querySelectorAll(
+        'textarea, input[type="text"], [contenteditable="true"]'
+      )
+    );
+    return (
+      candidates.find((el) => {
+        const ph = (
+          el.getAttribute("placeholder") ||
+          el.getAttribute("aria-label") ||
+          el.textContent ||
+          ""
+        ).toLowerCase();
+        return (
+          ph.includes("添加标题") ||
+          ph.includes("add a title") ||
+          ph.includes("title")
+        );
+      }) || candidates[0]
+    );
+  }
+
+  function findBodyEditor() {
+    const editables = Array.from(
+      document.querySelectorAll('[contenteditable="true"], [role="textbox"]')
+    );
+    const titleEl = findTitleElement();
+    const byHint = editables.find((el) => {
+      if (el === titleEl) return false;
+      const text = (
+        el.getAttribute("aria-label") ||
+        el.getAttribute("data-placeholder") ||
+        el.textContent ||
+        ""
+      ).toLowerCase();
+      return (
+        text.includes("开始撰写") ||
+        text.includes("start writing") ||
+        text.includes("write") ||
+        el.className.toString().includes("DraftEditor")
+      );
+    });
+    return byHint || editables.find((el) => el !== titleEl) || null;
+  }
+
+  function fillTitle(title) {
+    const el = findTitleElement();
+    if (!el || !title) return false;
+    el.focus();
+    if (el.tagName === "TEXTAREA" || el.tagName === "INPUT") {
+      const proto =
+        el.tagName === "TEXTAREA"
+          ? HTMLTextAreaElement.prototype
+          : HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+      if (setter) setter.call(el, title);
+      else el.value = title;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      return true;
+    }
+    document.execCommand("selectAll", false);
+    document.execCommand("insertText", false, title);
+    return true;
+  }
+
+  function pasteRichBody(html, plain) {
+    const editor = findBodyEditor();
+    if (!editor) return false;
+    editor.focus();
+    const dt = new DataTransfer();
+    if (html) dt.setData("text/html", html);
+    if (plain) dt.setData("text/plain", plain);
+    const pasteEvent = new ClipboardEvent("paste", {
+      bubbles: true,
+      cancelable: true,
+      clipboardData: dt,
+    });
+    editor.dispatchEvent(pasteEvent);
+    return true;
+  }
+
+  function uploadCoverImage(coverDataUrl) {
+    if (!coverDataUrl) return false;
+    const inputs = Array.from(
+      document.querySelectorAll('input[type="file"][accept*="image"]')
+    );
+    const target = inputs[0];
+    if (!target) return false;
+    const file = dataUrlToFile(coverDataUrl, "00-cover-5x2.png");
+    const dt = new DataTransfer();
+    dt.items.add(file);
+    target.files = dt.files;
+    target.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  }
+
+  function renderFloatingBar(payload) {
+    const existing = document.getElementById("x-workflow-autofill-bar");
+    if (existing) existing.remove();
+
+    const bar = document.createElement("div");
+    bar.id = "x-workflow-autofill-bar";
+    bar.style.cssText =
+      "position:fixed;bottom:20px;right:20px;z-index:99999;background:#ffffff;border:1px solid #e4e4e7;border-radius:14px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,0.12);font-family:-apple-system,sans-serif;font-size:12px;color:#18181b;display:flex;flex-direction:column;gap:8px;max-width:300px;";
+
+    bar.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <strong style="font-size:12px;color:#4f46e5;">X-Workflow 自动填稿助手</strong>
+        <button id="xwf-close" style="border:none;background:none;cursor:pointer;color:#71717a;font-size:14px;">×</button>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;">
+        <button id="xwf-all" style="background:#18181b;color:#fff;border:none;border-radius:8px;padding:6px 10px;cursor:pointer;font-size:11px;font-weight:600;">一键全填</button>
+        <button id="xwf-title" style="background:#f4f4f5;color:#18181b;border:1px solid #e4e4e7;border-radius:8px;padding:6px 10px;cursor:pointer;font-size:11px;">填标题</button>
+        <button id="xwf-body" style="background:#f4f4f5;color:#18181b;border:1px solid #e4e4e7;border-radius:8px;padding:6px 10px;cursor:pointer;font-size:11px;">贴富文本正文</button>
+        ${
+          payload.coverDataUrl
+            ? `<button id="xwf-cover" style="background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe;border-radius:8px;padding:6px 10px;cursor:pointer;font-size:11px;">传 5:2 封面</button>`
+            : ""
+        }
+      </div>
+      <div id="xwf-status" style="font-size:11px;color:#71717a;">已就绪，点击按钮可随时重填</div>
+    `;
+
+    document.body.appendChild(bar);
+    const statusEl = bar.querySelector("#xwf-status");
+
+    const runAll = () => {
+      const okTitle = fillTitle(payload.title);
+      const okBody = pasteRichBody(payload.bodyHtml, payload.bodyPlain);
+      const okCover = payload.coverDataUrl
+        ? uploadCoverImage(payload.coverDataUrl)
+        : false;
+      statusEl.textContent = `标题:${okTitle ? "✓" : "待手动"} 正文:${
+        okBody ? "✓" : "待手动"
+      }${payload.coverDataUrl ? ` 封面:${okCover ? "✓" : "请点上方传图"}` : ""}`;
+    };
+
+    bar.querySelector("#xwf-close").onclick = () => bar.remove();
+    bar.querySelector("#xwf-all").onclick = runAll;
+    bar.querySelector("#xwf-title").onclick = () => {
+      statusEl.textContent = fillTitle(payload.title)
+        ? "已填入主标题 ✓"
+        : "请先点一下「添加标题」再试";
+    };
+    bar.querySelector("#xwf-body").onclick = () => {
+      statusEl.textContent = pasteRichBody(payload.bodyHtml, payload.bodyPlain)
+        ? "已粘贴带 H2 小标题的富文本正文 ✓"
+        : "请先点一下「开始撰写」再试";
+    };
+    const coverBtn = bar.querySelector("#xwf-cover");
+    if (coverBtn) {
+      coverBtn.onclick = () => {
+        statusEl.textContent = uploadCoverImage(payload.coverDataUrl)
+          ? "已上传 5:2 封面图 ✓"
+          : "未找到封面上传控件 请先点封面图标";
+      };
+    }
+
+    // Attempt automatic fill once after editor settles
+    setTimeout(runAll, 1200);
+  }
+
+  function checkAndRun() {
+    if (!location.pathname.includes("/compose/articles")) return;
+    chrome.storage.local.get("xWorkflowPendingArticle", (res) => {
+      const payload = res.xWorkflowPendingArticle;
+      if (!payload) return;
+      // Only auto-run payloads pushed within the last 10 minutes
+      if (Date.now() - (payload.pushedAt || 0) > 10 * 60 * 1000) return;
+      renderFloatingBar(payload);
+    });
+  }
+
+  // Watch SPA route transitions on x.com
+  let lastPath = "";
+  setInterval(() => {
+    if (location.pathname !== lastPath) {
+      lastPath = location.pathname;
+      if (location.pathname.includes("/compose/articles")) {
+        setTimeout(checkAndRun, 800);
+      }
+    }
+  }, 800);
+})();

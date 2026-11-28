@@ -103,8 +103,11 @@ describe("WorkflowApp full 7-upgrade experience", () => {
     fireEvent.click(screen.getByText("即时转繁体"));
     expect(screen.getByText("全文与封面文字已即时转为繁体中文")).toBeInTheDocument();
     expect(
-      screen.getByText("一键去 X 平台写文章（解决 X 长文图片必须本地上传）")
+      screen.getByText(
+        "一键去 X 平台写文章（自动分标题 + H2 小标题 + 5:2 封面）"
+      )
     ).toBeInTheDocument();
-    expect(screen.getByText("复制正文并去 X 写文章")).toBeInTheDocument();
+    expect(screen.getByText("单独复制主标题")).toBeInTheDocument();
+    expect(screen.getByText("复制富文本正文（含 H2）")).toBeInTheDocument();
   });
 });
