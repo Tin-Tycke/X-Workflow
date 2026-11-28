@@ -123,12 +123,20 @@ export interface ArticleSection {
 }
 
 export type CoverTheme =
+  | "pure-white"
+  | "midnight-glow"
   | "minimal-light"
   | "obsidian"
   | "cyber-blue"
   | "sunset-grid";
 
 export type CoverLayout =
+  | "tier-verdict"
+  | "outline-pills"
+  | "dark-app-split"
+  | "light-logo-split"
+  | "dark-rings"
+  | "editorial-grid"
   | "left-editorial"
   | "center-hero"
   | "split-card"
@@ -140,6 +148,7 @@ export interface CoverConfig {
   title: string;
   subtitle: string;
   badge: string;
+  pills?: string;
   theme: CoverTheme;
   layout: CoverLayout;
   font: CoverFont;

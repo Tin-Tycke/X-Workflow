@@ -14,6 +14,14 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import {
+  getLayoutPreset,
+  LAYOUT_PRESETS,
+  parseCoverPills,
+  RING_DOT_COLORS,
+  splitTwoToneTitle,
+  TIER_PILL_COLORS,
+} from "@/lib/coverLayouts";
 import { computeCanvasSnap } from "@/lib/coverSnap";
 import { validateProviderConfig } from "@/lib/providers";
 import { useSettingsStore } from "@/store/useSettingsStore";
@@ -44,6 +52,24 @@ const COVER_THEMES: Array<{
   accent: string;
 }> = [
   {
+    id: "pure-white",
+    name: "纯白珊瑚红",
+    bgFrom: "#ffffff",
+    bgTo: "#ffffff",
+    text: "#18181b",
+    subText: "#71717a",
+    accent: "#E04F3E",
+  },
+  {
+    id: "midnight-glow",
+    name: "午夜蓝紫光",
+    bgFrom: "#0A0E1A",
+    bgTo: "#05070D",
+    text: "#ffffff",
+    subText: "#94a3b8",
+    accent: "#818cf8",
+  },
+  {
     id: "minimal-light",
     name: "极简浅白",
     bgFrom: "#ffffff",
@@ -55,11 +81,11 @@ const COVER_THEMES: Array<{
   {
     id: "obsidian",
     name: "极客黑曜",
-    bgFrom: "#09090b",
-    bgTo: "#1e1b4b",
+    bgFrom: "#111215",
+    bgTo: "#18181b",
     text: "#ffffff",
     subText: "#a1a1aa",
-    accent: "#818cf8",
+    accent: "#f59e0b",
   },
   {
     id: "cyber-blue",
@@ -81,12 +107,7 @@ const COVER_THEMES: Array<{
   },
 ];
 
-const COVER_LAYOUTS: Array<{ id: CoverLayout; name: string }> = [
-  { id: "left-editorial", name: "左对齐编辑风" },
-  { id: "center-hero", name: "居中大字报" },
-  { id: "split-card", name: "左右分栏" },
-  { id: "minimal-quote", name: "极简留白金句" },
-];
+const COVER_LAYOUTS = LAYOUT_PRESETS;
 
 const COVER_FONTS: Array<{ id: CoverFont; name: string; cssFamily: string }> = [
   {
@@ -144,24 +165,14 @@ function wrapText(
 }
 
 function getDefaultCoords(layout: CoverLayout) {
-  if (layout === "center-hero") {
-    return {
-      badgeX: 750,
-      badgeY: 110,
-      titleX: 750,
-      titleY: 280,
-      subtitleX: 750,
-      subtitleY: 420,
-    };
-  }
-  const x = layout === "left-editorial" ? 120 : 100;
+  const preset = getLayoutPreset(layout);
   return {
-    badgeX: x,
-    badgeY: 100,
-    titleX: x,
-    titleY: 240,
-    subtitleX: x,
-    subtitleY: 430,
+    badgeX: preset.badgeX,
+    badgeY: preset.badgeY,
+    titleX: preset.titleX,
+    titleY: preset.titleY,
+    subtitleX: preset.subtitleX,
+    subtitleY: preset.subtitleY,
   };
 }
 
@@ -206,19 +217,20 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
     COVER_FONTS.find((f) => f.id === (project.cover.font ?? "sans")) ??
     COVER_FONTS[0];
 
+  const layoutPreset = getLayoutPreset(layout);
   const defaults = getDefaultCoords(layout);
   const displayTitle = project.cover.title;
   const displaySubtitle = project.cover.subtitle;
   const displayBadge = project.cover.badge;
+  const displayPills = parseCoverPills(project.cover.pills, layout);
   const aiBgDataUrl = project.cover.aiBgDataUrl;
   const brandLogoDataUrl = project.cover.brandLogoDataUrl;
 
-  const logoSize = project.cover.brandLogoSize ?? 200;
-  const logoX = project.cover.brandLogoX ?? 1160;
-  const logoY = project.cover.brandLogoY ?? 200;
+  const logoSize = project.cover.brandLogoSize ?? layoutPreset.logoSize;
+  const logoX = project.cover.brandLogoX ?? layoutPreset.logoX;
+  const logoY = project.cover.brandLogoY ?? layoutPreset.logoY;
 
-  const titleSize =
-    project.cover.titleSize ?? (layout === "center-hero" ? 72 : 66);
+  const titleSize = project.cover.titleSize ?? layoutPreset.titleSize;
   const subtitleSize = project.cover.subtitleSize ?? 28;
   const badgeSize = project.cover.badgeSize ?? 22;
 
@@ -314,18 +326,129 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
         ctx.fillRect(0, 0, W, H);
       }
 
-      ctx.fillStyle = theme.accent;
+      // Layout-specific graphic backdrops & visual anchors
       if (layout === "left-editorial") {
+        ctx.fillStyle = theme.accent;
         ctx.fillRect(80, 96, 8, 408);
       } else if (layout === "split-card" && !hasPhotoBg) {
+        ctx.fillStyle = theme.accent;
         ctx.globalAlpha = 0.1;
         ctx.fillRect(W - 440, 0, 440, H);
         ctx.globalAlpha = 1;
       } else if (layout === "minimal-quote") {
+        ctx.fillStyle = theme.accent;
         ctx.fillRect(100, 120, 72, 6);
+      } else if (layout === "dark-app-split") {
+        // Subtle radial glow behind left app icon tile
+        const glow = ctx.createRadialGradient(295, 290, 20, 295, 290, 260);
+        glow.addColorStop(0, "rgba(129, 140, 248, 0.28)");
+        glow.addColorStop(1, "rgba(129, 140, 248, 0)");
+        ctx.fillStyle = glow;
+        ctx.fillRect(0, 0, 620, H);
+
+        // If no brand logo uploaded, render a clean iOS-style geometric icon card on the left
+        if (!logoImgRef.current) {
+          ctx.save();
+          ctx.fillStyle = "#ffffff";
+          ctx.shadowColor = "rgba(0,0,0,0.35)";
+          ctx.shadowBlur = 36;
+          ctx.beginPath();
+          ctx.roundRect(175, 175, 230, 230, 52);
+          ctx.fill();
+          ctx.shadowBlur = 0;
+
+          ctx.strokeStyle = "#6366f1";
+          ctx.lineWidth = 10;
+          ctx.beginPath();
+          ctx.roundRect(228, 228, 124, 124, 28);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(262, 290);
+          ctx.lineTo(286, 314);
+          ctx.lineTo(324, 266);
+          ctx.stroke();
+          ctx.restore();
+        }
+      } else if (layout === "light-logo-split") {
+        // Right-side clean rounded visual stage
+        ctx.save();
+        ctx.fillStyle = hasPhotoBg ? "rgba(255,255,255,0.12)" : "#f4f4f5";
+        ctx.beginPath();
+        ctx.roundRect(960, 84, 440, 432, 36);
+        ctx.fill();
+
+        if (!logoImgRef.current) {
+          // Draw a minimal 4-point Gemini/sparkle star badge
+          const cx = 1180;
+          const cy = 300;
+          const r = 105;
+          const grad = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
+          grad.addColorStop(0, "#4f46e5");
+          grad.addColorStop(0.5, "#ec4899");
+          grad.addColorStop(1, "#f59e0b");
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.moveTo(cx, cy - r);
+          ctx.quadraticCurveTo(cx, cy, cx + r, cy);
+          ctx.quadraticCurveTo(cx, cy, cx, cy + r);
+          ctx.quadraticCurveTo(cx, cy, cx - r, cy);
+          ctx.quadraticCurveTo(cx, cy, cx, cy - r);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+      } else if (layout === "dark-rings") {
+        // 4 concentric glowing rings on the right (inspired by @Tynric_carter's prompt architecture cover)
+        const cx = 1175;
+        const cy = 300;
+        const radii = [205, 152, 102, 54];
+        radii.forEach((r, idx) => {
+          const color = RING_DOT_COLORS[idx % RING_DOT_COLORS.length];
+          ctx.save();
+          ctx.strokeStyle = color;
+          ctx.lineWidth = idx === 0 ? 4 : 3.5;
+          ctx.shadowColor = color;
+          ctx.shadowBlur = 18;
+          ctx.beginPath();
+          ctx.arc(cx, cy, r, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        });
+        // Warm amber rule under headline area
+        ctx.fillStyle = "#f59e0b";
+        ctx.fillRect(titleX, titleY + 34, 128, 5);
+      } else if (layout === "editorial-grid") {
+        // Subtle dot matrix backdrop
+        if (!hasPhotoBg) {
+          ctx.fillStyle = "rgba(24,24,27,0.08)";
+          for (let gx = 40; gx < W; gx += 32) {
+            for (let gy = 40; gy < H; gy += 32) {
+              ctx.beginPath();
+              ctx.arc(gx, gy, 1.5, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        }
+        // Minimalist high-contrast bar chart visual on the right
+        const bars = [
+          { h: 250, fill: "#18181b" },
+          { h: 175, fill: "#e4e4e7" },
+          { h: 310, fill: theme.accent },
+          { h: 135, fill: "#cbd5e1" },
+        ];
+        const baseY = 475;
+        const startX = 1020;
+        bars.forEach((b, i) => {
+          ctx.fillStyle = b.fill;
+          ctx.beginPath();
+          ctx.roundRect(startX + i * 92, baseY - b.h, 64, b.h, [12, 12, 4, 4]);
+          ctx.fill();
+        });
+        ctx.fillStyle = hasPhotoBg ? "rgba(255,255,255,0.3)" : "#d4d4d8";
+        ctx.fillRect(startX - 18, baseY, 396, 3);
       }
 
-      const align = layout === "center-hero" ? "center" : "left";
+      const align = layoutPreset.align;
 
       // 1. Badge (draggable & resizable & deletable)
       if (!hideBadge && displayBadge.trim()) {
@@ -333,7 +456,7 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
         ctx.font = `600 ${badgeSize}px ${fontMeta.cssFamily}`;
         ctx.textAlign = align;
         const badgeText =
-          layout === "center-hero" && !hideHandle
+          align === "center" && !hideHandle
             ? `${displayBadge}   ${author.handle}`
             : displayBadge;
         ctx.fillText(badgeText, badgeX, badgeY);
@@ -347,25 +470,41 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
         });
       }
 
-      if (layout !== "center-hero" && !hideHandle && author.handle.trim()) {
+      if (align !== "center" && !hideHandle && author.handle.trim()) {
         ctx.fillStyle = subColor;
         ctx.font = `600 ${badgeSize}px ${fontMeta.cssFamily}`;
         ctx.textAlign = "right";
-        ctx.fillText(author.handle, W - 90, 100);
+        ctx.fillText(author.handle, W - 90, 96);
       }
 
       // 2. Main Title (draggable & resizable & deletable)
       if (!hideTitle && displayTitle.trim()) {
-        const titleWeight = fontMeta.id === "impact" ? "900" : "700";
-        ctx.fillStyle = textColor;
+        const titleWeight = fontMeta.id === "impact" ? "900" : "800";
         ctx.font = `${titleWeight} ${titleSize}px ${fontMeta.cssFamily}`;
         ctx.textAlign = align;
         const maxWidth =
-          layout === "split-card" ? 860 : layout === "center-hero" ? 1160 : 1140;
-        const lines = wrapText(ctx, displayTitle, maxWidth);
-        const lineHeight = Math.round(titleSize * 1.28);
+          layout === "dark-app-split"
+            ? 840
+            : layout === "light-logo-split" ||
+              layout === "dark-rings" ||
+              layout === "editorial-grid" ||
+              layout === "split-card"
+            ? 800
+            : align === "center"
+            ? 1220
+            : 1140;
+
+        const useTwoTone =
+          layout === "tier-verdict" || layout === "outline-pills";
+        const lines = useTwoTone
+          ? splitTwoToneTitle(displayTitle).filter(Boolean)
+          : wrapText(ctx, displayTitle, maxWidth);
+
+        const lineHeight = Math.round(titleSize * 1.24);
         let maxLineW = 140;
         lines.forEach((line, i) => {
+          ctx.fillStyle =
+            useTwoTone && i === 1 && !hasPhotoBg ? theme.accent : textColor;
           ctx.fillText(line, titleX, titleY + i * lineHeight);
           maxLineW = Math.max(maxLineW, ctx.measureText(line).width);
         });
@@ -381,8 +520,9 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
 
       // 3. Subtitle (draggable & resizable & deletable)
       if (!hideSubtitle && displaySubtitle.trim()) {
-        ctx.fillStyle = subColor;
-        ctx.font = `400 ${subtitleSize}px ${fontMeta.cssFamily}`;
+        ctx.fillStyle =
+          layout === "dark-rings" && !hasPhotoBg ? "#f59e0b" : subColor;
+        ctx.font = `500 ${subtitleSize}px ${fontMeta.cssFamily}`;
         ctx.textAlign = align;
         ctx.fillText(displaySubtitle, subtitleX, subtitleY);
         const subW = Math.max(100, ctx.measureText(displaySubtitle).width);
@@ -393,6 +533,75 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
           w: subW + 24,
           h: subtitleSize + 18,
         });
+      }
+
+      // 3b. Bottom Pills / Dot Tags for @Tynric_carter-inspired templates (padded above X's bottom-left "文章" pill)
+      if (displayPills.length > 0) {
+        if (layout === "tier-verdict" || layout === "outline-pills") {
+          ctx.save();
+          ctx.font = `700 24px ${fontMeta.cssFamily}`;
+          const padX = 28;
+          const pillH = 50;
+          const gap = 16;
+          const widths = displayPills.map(
+            (p) => Math.max(96, Math.round(ctx.measureText(p).width) + padX * 2)
+          );
+          const totalW =
+            widths.reduce((sum, w) => sum + w, 0) +
+            gap * (displayPills.length - 1);
+          let curX = Math.round((W - totalW) / 2);
+          const pillY = 438;
+
+          displayPills.forEach((pill, i) => {
+            const pw = widths[i];
+            ctx.beginPath();
+            ctx.roundRect(curX, pillY, pw, pillH, 12);
+            if (layout === "tier-verdict") {
+              ctx.fillStyle = TIER_PILL_COLORS[i % TIER_PILL_COLORS.length];
+              ctx.fill();
+              ctx.fillStyle = "#ffffff";
+            } else {
+              ctx.fillStyle = hasPhotoBg ? "rgba(255,255,255,0.14)" : "#ffffff";
+              ctx.fill();
+              ctx.strokeStyle = hasPhotoBg ? "rgba(255,255,255,0.45)" : "#d4d4d8";
+              ctx.lineWidth = 2;
+              ctx.stroke();
+              ctx.fillStyle = hasPhotoBg ? "#ffffff" : "#27272a";
+            }
+            ctx.textAlign = "center";
+            ctx.fillText(pill, curX + pw / 2, pillY + 33);
+            curX += pw + gap;
+          });
+          ctx.restore();
+        } else if (layout === "dark-rings") {
+          ctx.save();
+          ctx.font = `600 24px ${fontMeta.cssFamily}`;
+          ctx.textAlign = "left";
+          let curX = titleX;
+          const dotY = 420;
+          displayPills.slice(0, 4).forEach((pill, i) => {
+            const color = RING_DOT_COLORS[i % RING_DOT_COLORS.length];
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.arc(curX + 8, dotY - 7, 7, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#e4e4e7";
+            ctx.fillText(pill, curX + 24, dotY);
+            curX += Math.round(ctx.measureText(pill).width) + 56;
+          });
+          ctx.restore();
+        } else if (
+          layout === "dark-app-split" ||
+          layout === "light-logo-split" ||
+          layout === "editorial-grid"
+        ) {
+          ctx.save();
+          ctx.font = `500 22px ${fontMeta.cssFamily}`;
+          ctx.textAlign = "left";
+          ctx.fillStyle = subColor;
+          ctx.fillText(displayPills.join("   /   "), subtitleX, subtitleY + 56);
+          ctx.restore();
+        }
       }
     }
 
@@ -487,6 +696,7 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
     displayTitle,
     displaySubtitle,
     displayBadge,
+    project.cover.pills,
     author.handle,
     logoX,
     logoY,
@@ -570,7 +780,7 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
       anchor:
         target === "logo"
           ? "logo"
-          : layout === "center-hero"
+          : layoutPreset.align === "center"
           ? "center"
           : "left",
       boxSize: target === "logo" ? logoSize : 0,
@@ -600,38 +810,43 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
   };
 
   const handleSwitchLayout = (nextLayout: CoverLayout) => {
-    const coords = getDefaultCoords(nextLayout);
+    const preset = getLayoutPreset(nextLayout);
     updateCover({
       layout: nextLayout,
-      titleX: coords.titleX,
-      titleY: coords.titleY,
-      subtitleX: coords.subtitleX,
-      subtitleY: coords.subtitleY,
-      badgeX: coords.badgeX,
-      badgeY: coords.badgeY,
+      theme: preset.recommendedTheme,
+      titleX: preset.titleX,
+      titleY: preset.titleY,
+      titleSize: preset.titleSize,
+      subtitleX: preset.subtitleX,
+      subtitleY: preset.subtitleY,
+      badgeX: preset.badgeX,
+      badgeY: preset.badgeY,
+      brandLogoX: preset.logoX,
+      brandLogoY: preset.logoY,
+      brandLogoSize: preset.logoSize,
     });
   };
 
   const handleResetPositions = () => {
-    const coords = getDefaultCoords(layout);
+    const preset = getLayoutPreset(layout);
     updateCover({
-      titleX: coords.titleX,
-      titleY: coords.titleY,
-      titleSize: layout === "center-hero" ? 72 : 66,
-      subtitleX: coords.subtitleX,
-      subtitleY: coords.subtitleY,
+      titleX: preset.titleX,
+      titleY: preset.titleY,
+      titleSize: preset.titleSize,
+      subtitleX: preset.subtitleX,
+      subtitleY: preset.subtitleY,
       subtitleSize: 28,
-      badgeX: coords.badgeX,
-      badgeY: coords.badgeY,
+      badgeX: preset.badgeX,
+      badgeY: preset.badgeY,
       badgeSize: 22,
       hideTitle: false,
       hideSubtitle: false,
       hideBadge: false,
       hideHandle: false,
       hideText: false,
-      brandLogoX: 1160,
-      brandLogoY: 200,
-      brandLogoSize: 200,
+      brandLogoX: preset.logoX,
+      brandLogoY: preset.logoY,
+      brandLogoSize: preset.logoSize,
     });
   };
 
@@ -1001,16 +1216,40 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
                 key={l.id}
                 type="button"
                 onClick={() => handleSwitchLayout(l.id)}
-                className={`rounded-lg px-2.5 py-1 text-xs transition ${
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs transition ${
                   layout === l.id
                     ? "bg-zinc-900 font-medium text-white"
                     : "border border-zinc-200 bg-white text-zinc-600 hover:text-zinc-900"
                 }`}
               >
-                {l.name}
+                <span>{l.name}</span>
+                {l.tag && (
+                  <span
+                    className={`rounded px-1 text-[10px] ${
+                      layout === l.id
+                        ? "bg-white/20 text-white"
+                        : "bg-indigo-50 text-indigo-600"
+                    }`}
+                  >
+                    {l.tag}
+                  </span>
+                )}
               </button>
             ))}
           </div>
+
+          {layoutPreset.defaultPills.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="w-12 text-xs text-zinc-500">标签</span>
+              <input
+                type="text"
+                value={project.cover.pills ?? ""}
+                onChange={(e) => updateCover({ pills: e.target.value })}
+                placeholder={`空格分隔（默认：${layoutPreset.defaultPills.join(" ")}）`}
+                className="min-w-[260px] flex-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs text-zinc-800 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center gap-2">
             <span className="w-12 text-xs text-zinc-500">字体</span>
