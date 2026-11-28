@@ -3,6 +3,8 @@
 import { useState } from "react";
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   Check,
   ClipboardPaste,
   Copy,
@@ -13,6 +15,7 @@ import {
   RefreshCw,
   Sparkles,
   Trash2,
+  Undo2,
   Wand2,
 } from "lucide-react";
 import { ScreenshotEditorModal } from "@/components/ScreenshotEditorModal";
@@ -33,12 +36,16 @@ interface StepDraftProps {
 export function StepDraft({ onOpenSettings }: StepDraftProps) {
   const {
     project,
+    undoStack,
     setActiveTitle,
     setIntro,
     setCta,
     addSection,
     updateSection,
     removeSection,
+    moveSection,
+    pushUndoSnapshot,
+    undoLastChange,
     autoFillDraftFromIntel,
     applyGeneratedDraft,
   } = useWorkflowStore();
@@ -86,6 +93,7 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
   );
 
   const handleSanitizeAll = () => {
+    pushUndoSnapshot("一键去 AI 腔前");
     setActiveTitle(sanitizeVoiceText(project.activeTitle));
     setIntro(sanitizeVoiceText(project.intro));
     setCta(sanitizeVoiceText(project.cta));
@@ -282,6 +290,13 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
         setErrorMsg(data.error || "段落 AI 处理失败");
         return;
       }
+      pushUndoSnapshot(
+        action === "continue"
+          ? "段落续写前"
+          : action === "add-opinion"
+          ? "融入观点前"
+          : "段落换一版前"
+      );
       if (action === "continue" && sec.content.trim()) {
         updateSection(sectionId, {
           content: `${sec.content.trim()}\n\n${data.content.trim()}`,
@@ -414,6 +429,18 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
               <ClipboardPaste className="h-3.5 w-3.5" />
               粘贴回填
             </button>
+
+            {undoStack.length > 0 && (
+              <button
+                type="button"
+                onClick={undoLastChange}
+                title={`撤回到：${undoStack[undoStack.length - 1].label}`}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 transition hover:bg-amber-100"
+              >
+                <Undo2 className="h-3.5 w-3.5" />
+                撤回（{undoStack[undoStack.length - 1].label}）
+              </button>
+            )}
           </div>
         </div>
 
@@ -589,6 +616,26 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
                     placeholder="观点小标题（可留空 避免整齐分点）"
                     className="flex-1 bg-transparent text-sm font-semibold text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
                   />
+                  <button
+                    type="button"
+                    disabled={idx === 0}
+                    onClick={() => moveSection(section.id, "up")}
+                    aria-label={`上移章节 ${idx + 1}`}
+                    title="上移一段"
+                    className="rounded p-1 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-800 disabled:pointer-events-none disabled:opacity-25"
+                  >
+                    <ArrowUp className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={idx === project.sections.length - 1}
+                    onClick={() => moveSection(section.id, "down")}
+                    aria-label={`下移章节 ${idx + 1}`}
+                    title="下移一段"
+                    className="rounded p-1 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-800 disabled:pointer-events-none disabled:opacity-25"
+                  >
+                    <ArrowDown className="h-3.5 w-3.5" />
+                  </button>
                   <button
                     type="button"
                     onClick={() => removeSection(section.id)}

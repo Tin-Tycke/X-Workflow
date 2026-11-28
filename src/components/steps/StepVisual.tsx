@@ -14,6 +14,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import { computeCanvasSnap } from "@/lib/coverSnap";
 import { validateProviderConfig } from "@/lib/providers";
 import { useSettingsStore } from "@/store/useSettingsStore";
 import { useWorkflowStore } from "@/store/useWorkflowStore";
@@ -188,6 +189,10 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
   const [generatingCover, setGeneratingCover] = useState(false);
   const [randomizingCopy, setRandomizingCopy] = useState(false);
   const [activeDrag, setActiveDrag] = useState<DragTarget | null>(null);
+  const [snapGuides, setSnapGuides] = useState<{
+    x: number | null;
+    y: number | null;
+  }>({ x: null, y: null });
   const [selectedTarget, setSelectedTarget] = useState<DragTarget>("title");
   const [hoverTarget, setHoverTarget] = useState<DragTarget | null>(null);
   const [coverNotice, setCoverNotice] = useState<string | null>(null);
@@ -422,7 +427,7 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
 
     hitBoxesRef.current = boxes;
 
-    // Draw subtle selection guide while hovering/dragging (omitted on PNG export)
+    // Draw subtle selection guide & alignment snap guides while hovering/dragging (omitted on PNG export)
     const highlight = activeDrag || hoverTarget;
     if (includeGuides && highlight) {
       const box = boxes.find((b) => b.target === highlight);
@@ -434,6 +439,26 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
         ctx.strokeRect(box.x, box.y, box.w, box.h);
         ctx.restore();
       }
+    }
+
+    if (includeGuides && activeDrag && (snapGuides.x !== null || snapGuides.y !== null)) {
+      ctx.save();
+      ctx.strokeStyle = "#ec4899";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 6]);
+      if (snapGuides.x !== null) {
+        ctx.beginPath();
+        ctx.moveTo(snapGuides.x, 0);
+        ctx.lineTo(snapGuides.x, H);
+        ctx.stroke();
+      }
+      if (snapGuides.y !== null) {
+        ctx.beginPath();
+        ctx.moveTo(0, snapGuides.y);
+        ctx.lineTo(W, snapGuides.y);
+        ctx.stroke();
+      }
+      ctx.restore();
     }
   };
 
@@ -483,6 +508,7 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
     imgVersion,
     activeDrag,
     hoverTarget,
+    snapGuides,
   ]);
 
   const toCanvasCoords = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -535,20 +561,33 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
       return;
     }
     const { target, dx, dy } = dragRef.current;
-    const nx = Math.max(30, Math.min(1470, Math.round(pt.x - dx)));
-    const ny = Math.max(40, Math.min(570, Math.round(pt.y - dy)));
+    const rawX = Math.max(30, Math.min(1470, Math.round(pt.x - dx)));
+    const rawY = Math.max(40, Math.min(570, Math.round(pt.y - dy)));
+
+    const snap = computeCanvasSnap({
+      x: rawX,
+      y: rawY,
+      anchor:
+        target === "logo"
+          ? "logo"
+          : layout === "center-hero"
+          ? "center"
+          : "left",
+      boxSize: target === "logo" ? logoSize : 0,
+    });
+    setSnapGuides({ x: snap.guideX, y: snap.guideY });
 
     if (target === "logo") {
       updateCover({
-        brandLogoX: Math.min(1500 - logoSize - 20, nx),
-        brandLogoY: Math.min(600 - logoSize - 20, ny),
+        brandLogoX: Math.min(1500 - logoSize - 20, snap.x),
+        brandLogoY: Math.min(600 - logoSize - 20, snap.y),
       });
     } else if (target === "title") {
-      updateCover({ titleX: nx, titleY: ny });
+      updateCover({ titleX: snap.x, titleY: snap.y });
     } else if (target === "subtitle") {
-      updateCover({ subtitleX: nx, subtitleY: ny });
+      updateCover({ subtitleX: snap.x, subtitleY: snap.y });
     } else if (target === "badge") {
-      updateCover({ badgeX: nx, badgeY: ny });
+      updateCover({ badgeX: snap.x, badgeY: snap.y });
     }
   };
 
@@ -556,6 +595,7 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
     if (dragRef.current) {
       dragRef.current = null;
       setActiveDrag(null);
+      setSnapGuides({ x: null, y: null });
     }
   };
 

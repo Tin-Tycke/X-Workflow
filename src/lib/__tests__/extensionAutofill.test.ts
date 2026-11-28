@@ -24,16 +24,11 @@ describe("chrome-extension autofill-x.js safety & reliability invariants", () =>
     expect(autofillSource).toContain("hasAutoFilledThisSession");
   });
 
-  it("keeps body image copy strictly clipboard-only and never touches file inputs or X toolbar", () => {
-    const fnStart = autofillSource.indexOf("async function copyImageToClipboardOnly");
-    const fnEnd = autofillSource.indexOf("function renderFloatingBar");
-    expect(fnStart).toBeGreaterThan(-1);
-    expect(fnEnd).toBeGreaterThan(fnStart);
-
-    const copyFnBody = autofillSource.slice(fnStart, fnEnd);
-    expect(copyFnBody).toContain("navigator.clipboard.write");
-    expect(copyFnBody).not.toContain('input[type="file"]');
-    expect(copyFnBody).not.toContain("uploadTopCoverImage");
-    expect(copyFnBody).not.toContain("querySelector");
+  it("removes unused body-image clipboard helpers and supports 1-click first-reply link copying", () => {
+    expect(autofillSource).not.toContain("copyImageToClipboardOnly");
+    expect(autofillSource).not.toContain("convertBlobToPng");
+    expect(autofillSource).toContain("xwf-links");
+    expect(autofillSource).toContain("firstReplyLinks");
+    expect(autofillSource).toContain("navigator.clipboard.writeText");
   });
 });

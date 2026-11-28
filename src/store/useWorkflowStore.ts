@@ -28,9 +28,16 @@ import type {
   WorkflowStep,
 } from "@/types/workflow";
 
+export interface UndoEntry {
+  label: string;
+  snapshot: ArticleProject;
+}
+
 export interface WorkflowState {
   currentStep: WorkflowStep;
   project: ArticleProject;
+  drafts: ArticleProject[];
+  undoStack: UndoEntry[];
   setStep: (step: WorkflowStep) => void;
   setTargetAudience: (audience: TargetAudience) => void;
   convertProjectScript: (target: "zh-CN" | "zh-TW") => void;
@@ -66,7 +73,15 @@ export interface WorkflowState {
   addSection: () => void;
   updateSection: (id: string, patch: Partial<ArticleSection>) => void;
   removeSection: (id: string) => void;
+  moveSection: (id: string, direction: "up" | "down") => void;
   updateCover: (patch: Partial<CoverConfig>) => void;
+  pushUndoSnapshot: (label: string) => void;
+  undoLastChange: () => void;
+  saveCurrentToDrafts: () => void;
+  switchDraft: (draftId: string) => void;
+  createNewDraft: (mode?: ContentMode) => void;
+  duplicateDraft: (draftId: string) => void;
+  deleteDraft: (draftId: string) => void;
   resetToSample: () => void;
   createBlankProject: (mode: ContentMode) => void;
 }
@@ -75,11 +90,90 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
+function cloneProject(project: ArticleProject): ArticleProject {
+  return {
+    ...project,
+    hotTopics: project.hotTopics ? [...project.hotTopics] : [],
+    angleOptions: project.angleOptions ? [...project.angleOptions] : [],
+    formatSuggestions: project.formatSuggestions
+      ? [...project.formatSuggestions]
+      : [],
+    intelItems: project.intelItems ? project.intelItems.map((i) => ({ ...i })) : [],
+    topicCandidates: project.topicCandidates
+      ? project.topicCandidates.map((t) => ({ ...t }))
+      : [],
+    titleCandidates: [...project.titleCandidates],
+    sections: project.sections.map((s) => ({ ...s })),
+    firstReplyLinks: [...(project.firstReplyLinks ?? [])],
+    cover: { ...project.cover },
+  };
+}
+
+function upsertDraftList(
+  drafts: ArticleProject[],
+  proj: ArticleProject
+): ArticleProject[] {
+  const stamped = { ...cloneProject(proj), updatedAt: nowIso() };
+  const rest = drafts.filter((d) => d.id !== stamped.id);
+  return [stamped, ...rest].slice(0, 30);
+}
+
+function pushUndo(
+  stack: UndoEntry[],
+  label: string,
+  project: ArticleProject
+): UndoEntry[] {
+  return [...stack.slice(-9), { label, snapshot: cloneProject(project) }];
+}
+
+function buildBlankProject(mode: ContentMode): ArticleProject {
+  const meta = getContentModeMeta(mode);
+  return {
+    id: `proj-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    mode,
+    targetAudience: "zh-CN",
+    topicStage: "search",
+    searchQuery: "",
+    hotTopics: getDefaultHotTopics(),
+    selectedHotTopic: null,
+    angleOptions: [],
+    formatSuggestions: buildDefaultFormatSuggestions(""),
+    selectedAngle: "",
+    intelItems: [],
+    topicKeyword: "",
+    referenceInput: "",
+    angleInput: "",
+    topicCandidates: [],
+    selectedTopicId: null,
+    titleCandidates: [],
+    activeTitle: "",
+    intro: "",
+    sections: meta.defaultSections.map((s, idx) => ({
+      id: `sec-${idx + 1}`,
+      heading: s.heading,
+      content: "",
+    })),
+    cta: "",
+    firstReplyLinks: [],
+    cover: {
+      title: "",
+      subtitle: "",
+      badge: "X-WORKFLOW",
+      theme: "minimal-light",
+      layout: "left-editorial",
+      font: "sans",
+    },
+    updatedAt: nowIso(),
+  };
+}
+
 export const useWorkflowStore = create<WorkflowState>()(
   persist(
     (set) => ({
       currentStep: 1,
       project: createSampleProject(),
+      drafts: [],
+      undoStack: [],
 
       setStep: (currentStep) => set({ currentStep }),
 
@@ -97,6 +191,11 @@ export const useWorkflowStore = create<WorkflowState>()(
           const fn =
             target === "zh-TW" ? convertToTraditional : convertToSimplified;
           return {
+            undoStack: pushUndo(
+              state.undoStack,
+              target === "zh-TW" ? "转繁体前" : "转简体前",
+              state.project
+            ),
             project: {
               ...state.project,
               targetAudience: target,
@@ -317,6 +416,7 @@ export const useWorkflowStore = create<WorkflowState>()(
           const compiled = compileIntelToReference(state.project.intelItems);
           const autoFilled = buildAutoFilledDraft(state.project);
           return {
+            undoStack: pushUndo(state.undoStack, "自动填初稿前", state.project),
             project: {
               ...state.project,
               referenceInput: compiled || state.project.referenceInput,
@@ -353,6 +453,7 @@ export const useWorkflowStore = create<WorkflowState>()(
           );
           return {
             currentStep: 2,
+            undoStack: pushUndo(state.undoStack, "AI 覆盖全文前", state.project),
             project: {
               ...state.project,
               referenceInput: compiled || state.project.referenceInput,
@@ -476,6 +577,24 @@ export const useWorkflowStore = create<WorkflowState>()(
           },
         })),
 
+      moveSection: (id, direction) =>
+        set((state) => {
+          const list = [...state.project.sections];
+          const idx = list.findIndex((s) => s.id === id);
+          if (idx === -1) return state;
+          const targetIdx = direction === "up" ? idx - 1 : idx + 1;
+          if (targetIdx < 0 || targetIdx >= list.length) return state;
+          const [moved] = list.splice(idx, 1);
+          list.splice(targetIdx, 0, moved);
+          return {
+            project: {
+              ...state.project,
+              sections: list,
+              updatedAt: nowIso(),
+            },
+          };
+        }),
+
       updateCover: (patch) =>
         set((state) => ({
           project: {
@@ -488,59 +607,117 @@ export const useWorkflowStore = create<WorkflowState>()(
           },
         })),
 
+      pushUndoSnapshot: (label) =>
+        set((state) => ({
+          undoStack: pushUndo(state.undoStack, label, state.project),
+        })),
+
+      undoLastChange: () =>
+        set((state) => {
+          if (state.undoStack.length === 0) return state;
+          const nextStack = state.undoStack.slice(0, -1);
+          const last = state.undoStack[state.undoStack.length - 1];
+          return {
+            undoStack: nextStack,
+            project: {
+              ...cloneProject(last.snapshot),
+              updatedAt: nowIso(),
+            },
+          };
+        }),
+
+      saveCurrentToDrafts: () =>
+        set((state) => ({
+          drafts: upsertDraftList(state.drafts, state.project),
+        })),
+
+      switchDraft: (draftId) =>
+        set((state) => {
+          const target = state.drafts.find((d) => d.id === draftId);
+          if (!target) return state;
+          const savedDrafts = upsertDraftList(state.drafts, state.project);
+          const hasDraftContent = Boolean(
+            target.activeTitle.trim() || target.intro.trim()
+          );
+          return {
+            drafts: savedDrafts,
+            project: cloneProject(target),
+            currentStep: hasDraftContent ? 2 : 1,
+            undoStack: [],
+          };
+        }),
+
+      createNewDraft: (mode = "industry-news") =>
+        set((state) => {
+          const savedDrafts = upsertDraftList(state.drafts, state.project);
+          const blank = buildBlankProject(mode);
+          return {
+            drafts: [blank, ...savedDrafts].slice(0, 30),
+            project: blank,
+            currentStep: 1,
+            undoStack: [],
+          };
+        }),
+
+      duplicateDraft: (draftId) =>
+        set((state) => {
+          const source =
+            state.project.id === draftId
+              ? state.project
+              : state.drafts.find((d) => d.id === draftId);
+          if (!source) return state;
+          const copy: ArticleProject = {
+            ...cloneProject(source),
+            id: `proj-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            activeTitle: source.activeTitle
+              ? `${source.activeTitle}（副本）`
+              : "未命名草稿（副本）",
+            updatedAt: nowIso(),
+          };
+          return {
+            drafts: [copy, ...state.drafts].slice(0, 30),
+          };
+        }),
+
+      deleteDraft: (draftId) =>
+        set((state) => {
+          const remaining = state.drafts.filter((d) => d.id !== draftId);
+          if (state.project.id !== draftId) {
+            return { drafts: remaining };
+          }
+          const fallback = remaining[0]
+            ? cloneProject(remaining[0])
+            : createSampleProject();
+          return {
+            drafts: remaining,
+            project: fallback,
+            undoStack: [],
+          };
+        }),
+
       resetToSample: () =>
         set({
           currentStep: 1,
           project: createSampleProject(),
+          undoStack: [],
         }),
 
       createBlankProject: (mode) => {
-        const meta = getContentModeMeta(mode);
         set({
           currentStep: 1,
-          project: {
-            id: `proj-${Date.now()}`,
-            mode,
-            targetAudience: "zh-CN",
-            topicStage: "search",
-            searchQuery: "",
-            hotTopics: getDefaultHotTopics(),
-            selectedHotTopic: null,
-            angleOptions: [],
-            formatSuggestions: buildDefaultFormatSuggestions(""),
-            selectedAngle: "",
-            intelItems: [],
-            topicKeyword: "",
-            referenceInput: "",
-            angleInput: "",
-            topicCandidates: [],
-            selectedTopicId: null,
-            titleCandidates: [],
-            activeTitle: "",
-            intro: "",
-            sections: meta.defaultSections.map((s, idx) => ({
-              id: `sec-${idx + 1}`,
-              heading: s.heading,
-              content: "",
-            })),
-            cta: "",
-            firstReplyLinks: [],
-            cover: {
-              title: "",
-              subtitle: "",
-              badge: "X-WORKFLOW",
-              theme: "minimal-light",
-              layout: "left-editorial",
-              font: "sans",
-            },
-            updatedAt: nowIso(),
-          },
+          project: buildBlankProject(mode),
+          undoStack: [],
         });
       },
     }),
     {
       name: "x-workflow-project-v2",
       storage: createJSONStorage(() => idbStorage),
+      partialize: (state) => ({
+        currentStep: state.currentStep,
+        project: state.project,
+        drafts: state.drafts,
+      }),
     }
   )
 );

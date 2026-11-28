@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Activity, RotateCcw, Settings } from "lucide-react";
+import { Activity, FolderOpen, RotateCcw, Settings } from "lucide-react";
 import { validateProviderConfig } from "@/lib/providers";
 import { useSettingsStore } from "@/store/useSettingsStore";
 import { useWatchlistStore } from "@/store/useWatchlistStore";
@@ -10,11 +10,17 @@ import { useWorkflowStore } from "@/store/useWorkflowStore";
 interface TopBarProps {
   onOpenSettings: () => void;
   onOpenLiveChecks: () => void;
+  onOpenDrafts?: () => void;
 }
 
-export function TopBar({ onOpenSettings, onOpenLiveChecks }: TopBarProps) {
+export function TopBar({
+  onOpenSettings,
+  onOpenLiveChecks,
+  onOpenDrafts,
+}: TopBarProps) {
   const { collabMode, activeProvider, providers } = useSettingsStore();
   const resetToSample = useWorkflowStore((s) => s.resetToSample);
+  const draftsCount = useWorkflowStore((s) => s.drafts.length);
   const watchItems = useWatchlistStore((s) => s.items);
   const [confirmingReset, setConfirmingReset] = useState(false);
 
@@ -44,6 +50,22 @@ export function TopBar({ onOpenSettings, onOpenLiveChecks }: TopBarProps) {
         </div>
 
         <div className="flex items-center gap-2">
+          {onOpenDrafts && (
+            <button
+              type="button"
+              onClick={onOpenDrafts}
+              className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:border-zinc-300 hover:bg-zinc-50"
+            >
+              <FolderOpen className="h-3.5 w-3.5 text-indigo-600" />
+              <span>草稿箱</span>
+              {draftsCount > 0 && (
+                <span className="rounded-full bg-indigo-50 px-1.5 text-[10px] font-semibold text-indigo-700">
+                  {draftsCount}
+                </span>
+              )}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onOpenLiveChecks}

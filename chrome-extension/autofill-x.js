@@ -29,27 +29,6 @@
     a.remove();
   }
 
-  function convertBlobToPng(blob) {
-    return new Promise((resolve) => {
-      const img = new Image();
-      const url = URL.createObjectURL(blob);
-      img.onload = () => {
-        const c = document.createElement("canvas");
-        c.width = img.naturalWidth || 800;
-        c.height = img.naturalHeight || 450;
-        const ctx = c.getContext("2d");
-        if (ctx) ctx.drawImage(img, 0, 0);
-        URL.revokeObjectURL(url);
-        c.toBlob((out) => resolve(out || blob), "image/png");
-      };
-      img.onerror = () => {
-        URL.revokeObjectURL(url);
-        resolve(blob);
-      };
-      img.src = url;
-    });
-  }
-
   function findTitleElement() {
     const candidates = Array.from(
       document.querySelectorAll(
@@ -158,30 +137,18 @@
     return true;
   }
 
-  // Strictly copies image to OS clipboard without touching X's top cover file input
-  async function copyImageToClipboardOnly(dataUrl, filename) {
-    try {
-      const blob = dataUrlToBlob(dataUrl);
-      const pngBlob =
-        blob.type === "image/png" ? blob : await convertBlobToPng(blob);
-      await navigator.clipboard.write([
-        new ClipboardItem({ "image/png": pngBlob }),
-      ]);
-      return { method: "clipboard", ok: true };
-    } catch {
-      downloadDataUrl(dataUrl, filename);
-      return { method: "download", ok: true };
-    }
-  }
-
   function renderFloatingBar(payload, shouldAutoRun) {
     const existing = document.getElementById("x-workflow-autofill-bar");
     if (existing) existing.remove();
 
+    const firstReplyLinks = Array.isArray(payload.firstReplyLinks)
+      ? payload.firstReplyLinks.filter(Boolean)
+      : [];
+
     const bar = document.createElement("div");
     bar.id = "x-workflow-autofill-bar";
     bar.style.cssText =
-      "position:fixed;bottom:20px;right:20px;z-index:99999;background:#ffffff;border:1px solid #e4e4e7;border-radius:14px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,0.14);font-family:-apple-system,sans-serif;font-size:12px;color:#18181b;display:flex;flex-direction:column;gap:8px;max-width:320px;";
+      "position:fixed;bottom:20px;right:20px;z-index:99999;background:#ffffff;border:1px solid #e4e4e7;border-radius:14px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,0.14);font-family:-apple-system,sans-serif;font-size:12px;color:#18181b;display:flex;flex-direction:column;gap:8px;max-width:340px;";
 
     bar.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
@@ -195,6 +162,11 @@
         ${
           payload.coverDataUrl
             ? `<button id="xwf-cover" style="background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe;border-radius:8px;padding:6px 10px;cursor:pointer;font-size:11px;font-weight:600;">传 5:2 封面</button>`
+            : ""
+        }
+        ${
+          firstReplyLinks.length > 0
+            ? `<button id="xwf-links" style="background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;border-radius:8px;padding:6px 10px;cursor:pointer;font-size:11px;font-weight:600;">复制首评链接 (${firstReplyLinks.length})</button>`
             : ""
         }
       </div>
@@ -249,6 +221,18 @@
         } else {
           downloadDataUrl(payload.coverDataUrl, "00-封面-5比2.png");
           statusEl.textContent = "已下载 00-封面-5比2.png，点顶部灰框上传即可";
+        }
+      };
+    }
+
+    const linksBtn = bar.querySelector("#xwf-links");
+    if (linksBtn) {
+      linksBtn.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(firstReplyLinks.join("\n"));
+          statusEl.textContent = `已复制 ${firstReplyLinks.length} 条首评出处链接 ✓`;
+        } catch {
+          statusEl.textContent = "复制失败，请检查浏览器剪贴板权限";
         }
       };
     }
