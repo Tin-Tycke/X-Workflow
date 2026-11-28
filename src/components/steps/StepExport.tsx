@@ -15,7 +15,12 @@ import {
   Puzzle,
   Wand2,
 } from "lucide-react";
-import { exportToDocxBlob, exportToMarkdown } from "@/lib/exporter";
+import { resolveBodyImages } from "@/lib/evidenceImages";
+import {
+  exportToDocxBlob,
+  exportToMarkdown,
+  exportToStandaloneHtml,
+} from "@/lib/exporter";
 import { validateProviderConfig } from "@/lib/providers";
 import {
   formatFigureFileStem,
@@ -76,6 +81,8 @@ export function StepExport() {
   const xBodyOnly = formatXArticleBodyOnly(project);
   const xBodyHtml = formatXArticleHtml(project);
   const markdown = exportToMarkdown(project, author.handle);
+  const standaloneHtml = exportToStandaloneHtml(project, author.handle);
+  const resolvedBodyImages = resolveBodyImages(project);
   const attachedImages = project.sections
     .map((s, idx) => ({
       index: idx,
@@ -254,6 +261,21 @@ export function StepExport() {
     );
   };
 
+  const handleDownloadStandaloneHtml = () => {
+    const blob = new Blob([standaloneHtml], { type: "text/html;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const safeName = (project.activeTitle || "x-article")
+      .replace(/[\\/:*?"<>|]/g, "")
+      .slice(0, 32);
+    a.href = url;
+    a.download = `${safeName || "x-article"}-内嵌图片.html`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
   const handleExportLocalAssetPack = async () => {
     setPacking(true);
     setPackResult(null);
@@ -264,9 +286,15 @@ export function StepExport() {
         body: JSON.stringify({
           title: project.activeTitle,
           bodyText: xBody,
+          markdownContent: markdown,
+          htmlContent: standaloneHtml,
           firstReplyLinks: project.firstReplyLinks ?? [],
           coverDataUrl: project.cover.dataUrl || project.cover.aiBgDataUrl,
           sectionImages: attachedImages,
+          imagesDirFiles: resolvedBodyImages.map((img) => ({
+            fileName: img.fileName,
+            dataUrl: img.dataUrl,
+          })),
           openInFinder: true,
         }),
       });
@@ -617,6 +645,25 @@ export function StepExport() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void handleExportLocalAssetPack()}
+            disabled={packing}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-60"
+          >
+            <FolderDown className="h-3.5 w-3.5" />
+            导出 .md（含 images 文件夹）
+          </button>
+
+          <button
+            type="button"
+            onClick={handleDownloadStandaloneHtml}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50"
+          >
+            <FileDown className="h-3.5 w-3.5" />
+            导出 .html（内嵌图片）
+          </button>
+
           <button
             type="button"
             onClick={handleCopyXBody}

@@ -7,7 +7,7 @@ import {
   Paragraph,
   TextRun,
 } from "docx";
-import { formatFigureMarker } from "@/lib/publishing";
+import { resolveBodyImages } from "@/lib/evidenceImages";
 import type { ArticleProject } from "@/types/workflow";
 
 export function exportToMarkdown(
@@ -22,28 +22,54 @@ export function exportToMarkdown(
   }
   lines.push("");
 
+  const coverDataUrl = project.cover.dataUrl || project.cover.aiBgDataUrl;
+  if (coverDataUrl) {
+    lines.push(`![${title}](images/00-cover.png)`);
+    lines.push("");
+  }
+
   if (project.intro.trim()) {
     lines.push(project.intro.trim());
     lines.push("");
   }
 
-  let figCounter = 0;
+  const resolvedImages = resolveBodyImages(project);
+  let consumedImageCount = 0;
+
   for (const section of project.sections) {
     if (section.heading.trim()) {
       lines.push(`## ${section.heading.trim()}`);
       lines.push("");
     }
-    if (section.content.trim()) {
-      lines.push(section.content.trim());
+    const content = section.content.trim();
+    const hasInlinePlaceholder = /!\[[^\]]*\]\([^)]+\)/.test(content);
+    if (content) {
+      // Rewrite inline placeholders in order so paths match exported images/ filenames
+      const normalizedContent = content.replace(
+        /!\[([^\]]*)\]\(([^)]+)\)/g,
+        (_m, alt: string, origPath: string) => {
+          const matched = resolvedImages[consumedImageCount];
+          consumedImageCount += 1;
+          const targetPath = matched ? matched.refPath : origPath;
+          return `![${alt || matched?.alt || "证据图"}](${targetPath})`;
+        }
+      );
+      lines.push(normalizedContent);
       lines.push("");
     }
-    if (section.imageDataUrl) {
-      figCounter += 1;
-      lines.push(formatFigureMarker(figCounter));
-      lines.push("");
-    }
-    if (section.imageCaption?.trim()) {
-      lines.push(`*[配图：${section.imageCaption.trim()}]*`);
+    if (!hasInlinePlaceholder && section.imageDataUrl) {
+      const matched =
+        resolvedImages.find((img) => img.sectionId === section.id) ??
+        resolvedImages[consumedImageCount];
+      consumedImageCount += 1;
+      const targetPath =
+        matched?.refPath ||
+        `images/${String(consumedImageCount).padStart(2, "0")}.png`;
+      const alt =
+        section.imageCaption?.trim() ||
+        section.heading.trim() ||
+        `证据图${consumedImageCount}`;
+      lines.push(`![${alt}](${targetPath})`);
       lines.push("");
     }
   }
@@ -52,9 +78,151 @@ export function exportToMarkdown(
     lines.push("---");
     lines.push("");
     lines.push(project.cta.trim());
+    lines.push("");
+  }
+
+  const keyLinks = (project.firstReplyLinks ?? []).filter(Boolean).slice(0, 3);
+  if (keyLinks.length > 0) {
+    lines.push("## 参考出处");
+    lines.push("");
+    for (const link of keyLinks) {
+      lines.push(`- ${link}`);
+    }
   }
 
   return lines.join("\n").trim() + "\n";
+}
+
+function escapeHtmlAttr(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+/**
+ * Generates a self-contained HTML file with cover and all body images embedded
+ * as Base64 data URLs so images render immediately without external dependencies.
+ */
+export function exportToStandaloneHtml(
+  project: ArticleProject,
+  authorHandle?: string
+): string {
+  const title = project.activeTitle.trim() || "未命名 X 长文";
+  const resolvedImages = resolveBodyImages(project);
+  let consumedImageCount = 0;
+
+  const bodyParts: string[] = [];
+  bodyParts.push(`<h1>${escapeHtmlAttr(title)}</h1>`);
+  if (authorHandle?.trim()) {
+    bodyParts.push(
+      `<p class="author">作者：${escapeHtmlAttr(authorHandle.trim())}</p>`
+    );
+  }
+
+  const coverDataUrl = project.cover.dataUrl || project.cover.aiBgDataUrl;
+  if (coverDataUrl) {
+    bodyParts.push(
+      `<figure class="cover"><img src="${coverDataUrl}" alt="${escapeHtmlAttr(
+        title
+      )}" /></figure>`
+    );
+  }
+
+  if (project.intro.trim()) {
+    for (const para of project.intro.trim().split(/\n+/)) {
+      if (para.trim()) bodyParts.push(`<p>${escapeHtmlAttr(para.trim())}</p>`);
+    }
+  }
+
+  for (const section of project.sections) {
+    if (section.heading.trim()) {
+      bodyParts.push(`<h2>${escapeHtmlAttr(section.heading.trim())}</h2>`);
+    }
+    const content = section.content.trim();
+    const hasInlinePlaceholder = /!\[[^\]]*\]\([^)]+\)/.test(content);
+    if (content) {
+      for (const line of content.split(/\n+/)) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        const imgMatch = trimmed.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
+        if (imgMatch) {
+          const matched = resolvedImages[consumedImageCount];
+          consumedImageCount += 1;
+          const alt = imgMatch[1].trim() || matched?.alt || "证据图";
+          if (matched?.dataUrl) {
+            bodyParts.push(
+              `<figure><img src="${matched.dataUrl}" alt="${escapeHtmlAttr(
+                alt
+              )}" /><figcaption>${escapeHtmlAttr(alt)}</figcaption></figure>`
+            );
+          } else {
+            bodyParts.push(`<p>[待补图：${escapeHtmlAttr(alt)}]</p>`);
+          }
+        } else {
+          bodyParts.push(`<p>${escapeHtmlAttr(trimmed)}</p>`);
+        }
+      }
+    }
+    if (!hasInlinePlaceholder && section.imageDataUrl) {
+      const matched =
+        resolvedImages.find((img) => img.sectionId === section.id) ??
+        resolvedImages[consumedImageCount];
+      consumedImageCount += 1;
+      const alt =
+        section.imageCaption?.trim() ||
+        section.heading.trim() ||
+        `证据图${consumedImageCount}`;
+      bodyParts.push(
+        `<figure><img src="${
+          matched?.dataUrl || section.imageDataUrl
+        }" alt="${escapeHtmlAttr(alt)}" /><figcaption>${escapeHtmlAttr(
+          alt
+        )}</figcaption></figure>`
+      );
+    }
+  }
+
+  if (project.cta.trim()) {
+    bodyParts.push(`<hr />`);
+    for (const para of project.cta.trim().split(/\n+/)) {
+      if (para.trim()) bodyParts.push(`<p>${escapeHtmlAttr(para.trim())}</p>`);
+    }
+  }
+
+  const keyLinks = (project.firstReplyLinks ?? []).filter(Boolean).slice(0, 3);
+  if (keyLinks.length > 0) {
+    bodyParts.push(`<h2>参考出处</h2><ul>`);
+    for (const link of keyLinks) {
+      const safe = escapeHtmlAttr(link);
+      bodyParts.push(`<li><a href="${safe}">${safe}</a></li>`);
+    }
+    bodyParts.push(`</ul>`);
+  }
+
+  return `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${escapeHtmlAttr(title)}</title>
+  <style>
+    body { max-width: 780px; margin: 40px auto; padding: 0 20px; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; color: #18181b; line-height: 1.75; }
+    h1 { font-size: 28px; line-height: 1.3; margin-bottom: 8px; }
+    h2 { font-size: 20px; margin-top: 32px; margin-bottom: 12px; }
+    .author { color: #71717a; font-size: 14px; margin-top: 0; }
+    figure { margin: 20px 0; text-align: center; }
+    figure img { max-width: 100%; border-radius: 12px; border: 1px solid #e4e4e7; }
+    figcaption { font-size: 12px; color: #71717a; margin-top: 6px; }
+    hr { border: none; border-top: 1px solid #e4e4e7; margin: 28px 0; }
+  </style>
+</head>
+<body>
+${bodyParts.join("\n")}
+</body>
+</html>
+`;
 }
 
 function dataUrlToUint8Array(dataUrl: string): Uint8Array | null {

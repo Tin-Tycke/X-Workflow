@@ -20,6 +20,10 @@ import {
   X,
 } from "lucide-react";
 import { ScreenshotEditorModal } from "@/components/ScreenshotEditorModal";
+import {
+  extractImagePlaceholders,
+  formatEvidencePlaceholder,
+} from "@/lib/evidenceImages";
 import { validateProviderConfig } from "@/lib/providers";
 import { selectKeySourceLinks } from "@/lib/publishing";
 import {
@@ -769,6 +773,28 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
                   >
                     <ImageIcon className="h-3 w-3" />
                     {section.imageDataUrl ? "编辑脱敏截图" : "配图 / 脱敏"}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextIdx =
+                        extractImagePlaceholders(project.sections).length + 1;
+                      const marker = formatEvidencePlaceholder(
+                        nextIdx,
+                        section.heading
+                          ? `${section.heading} 证据图`
+                          : undefined
+                      );
+                      const base = section.content.trimEnd();
+                      updateSection(section.id, {
+                        content: base ? `${base}\n\n${marker}` : marker,
+                      });
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-700 transition hover:border-indigo-300 hover:text-indigo-700"
+                  >
+                    <Plus className="h-3 w-3" />
+                    插入证据图占位
                   </button>
                 </div>
 

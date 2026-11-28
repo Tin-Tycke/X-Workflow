@@ -27,6 +27,12 @@ export interface TutorialStepItem {
   isMergedStrip?: boolean;
 }
 
+export interface BodyImageItem {
+  id: string;
+  filename: string;
+  dataUrl: string;
+}
+
 export type TopicStage = "search" | "angle" | "format" | "research";
 
 export type TrendChannel =
@@ -223,6 +229,7 @@ export interface ArticleProject {
   sections: ArticleSection[];
   cta: string;
   firstReplyLinks: string[];
+  bodyImages?: BodyImageItem[];
   cover: CoverConfig;
   updatedAt: string;
 }

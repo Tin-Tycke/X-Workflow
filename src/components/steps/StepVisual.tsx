@@ -22,6 +22,10 @@ import {
   TIER_PILL_COLORS,
 } from "@/lib/coverLayouts";
 import { computeCanvasSnap } from "@/lib/coverSnap";
+import {
+  extractImagePlaceholders,
+  sortByFilename,
+} from "@/lib/evidenceImages";
 import { validateProviderConfig } from "@/lib/providers";
 import { useSettingsStore } from "@/store/useSettingsStore";
 import { useWorkflowStore } from "@/store/useWorkflowStore";
@@ -159,7 +163,8 @@ function getDefaultCoords(layout: CoverLayout) {
 }
 
 export function StepVisual({ onOpenSettings }: StepVisualProps) {
-  const { project, updateCover } = useWorkflowStore();
+  const { project, updateCover, setBodyImages, removeBodyImage, updateSection } =
+    useWorkflowStore();
   const { author, collabMode, activeProvider, providers } = useSettingsStore();
   const currentProvider = providers[activeProvider];
   const isApiReady =
@@ -958,6 +963,67 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
     setTimeout(() => setSavedNotice(false), 2000);
   };
 
+  const placeholders = extractImagePlaceholders(project.sections);
+  const bodyImages = project.bodyImages ?? [];
+
+  const handleBatchImportBodyImages = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const fileList = e.target.files;
+    if (!fileList || fileList.length === 0) return;
+    const sortedFiles = sortByFilename(
+      Array.from(fileList).filter((f) => f.type.startsWith("image/"))
+    );
+    if (sortedFiles.length === 0) return;
+
+    const readOne = (file: File) =>
+      new Promise<{ id: string; filename: string; dataUrl: string }>(
+        (resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            if (typeof reader.result === "string") {
+              resolve({
+                id: `bimg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                filename: file.name,
+                dataUrl: reader.result,
+              });
+            } else {
+              reject(new Error("read failed"));
+            }
+          };
+          reader.onerror = () => reject(new Error("read failed"));
+          reader.readAsDataURL(file);
+        }
+      );
+
+    const loaded = await Promise.all(sortedFiles.map(readOne));
+    setBodyImages(loaded);
+
+    // Sync imported images by filename order onto their referenced sections
+    if (placeholders.length > 0) {
+      loaded.forEach((img, idx) => {
+        const ref = placeholders[idx];
+        if (ref) {
+          updateSection(ref.sectionId, {
+            imageDataUrl: img.dataUrl,
+            imageCaption: ref.alt,
+          });
+        }
+      });
+    } else {
+      loaded.forEach((img, idx) => {
+        const sec = project.sections[idx];
+        if (sec) {
+          updateSection(sec.id, {
+            imageDataUrl: img.dataUrl,
+            imageCaption: img.filename.replace(/\.[^.]+$/, ""),
+          });
+        }
+      });
+    }
+    e.target.value = "";
+  };
+
   const dragLabelMap: Record<DragTarget, string> = {
     title: "主标题",
     subtitle: "副标题",
@@ -1422,6 +1488,97 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
           </div>
         </div>
       </details>
+
+      {/* Body Evidence Images Batch Importer (mapped by filename order to Markdown placeholders) */}
+      <section className="space-y-3 rounded-2xl border border-zinc-200 bg-white p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-zinc-900">
+              正文配图区（批量导入，按文件名顺序对应正文图片引用）
+            </h3>
+            <p className="text-xs text-zinc-500">
+              {placeholders.length > 0
+                ? `正文检测到 ${placeholders.length} 处证据图占位，批量导入图片后按文件名顺序自动一一对应`
+                : "批量导入图片文件后，按文件名顺序对应各小节与导出 images/ 文件夹"}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            {bodyImages.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setBodyImages([])}
+                className="text-xs text-zinc-400 hover:text-red-600"
+              >
+                清空
+              </button>
+            )}
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-zinc-800">
+              <Upload className="h-3.5 w-3.5" />
+              批量导入正文图片
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                onChange={(e) => void handleBatchImportBodyImages(e)}
+                className="hidden"
+              />
+            </label>
+          </div>
+        </div>
+
+        {(placeholders.length > 0 || bodyImages.length > 0) && (
+          <div className="divide-y divide-zinc-100 rounded-xl border border-zinc-200/80 bg-zinc-50/40">
+            {Array.from({
+              length: Math.max(placeholders.length, bodyImages.length),
+            }).map((_, idx) => {
+              const ref = placeholders[idx];
+              const img = bodyImages[idx];
+              return (
+                <div
+                  key={ref?.rawMatch || img?.id || idx}
+                  className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
+                >
+                  <div className="flex min-w-0 flex-1 items-center gap-3">
+                    <span className="shrink-0 rounded bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white">
+                      {String(idx + 1).padStart(2, "0")}
+                    </span>
+                    {img ? (
+                      <img
+                        src={img.dataUrl}
+                        alt={img.filename}
+                        className="h-11 w-18 shrink-0 rounded-lg border border-zinc-200 object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-11 w-18 shrink-0 items-center justify-center rounded-lg border border-dashed border-zinc-300 bg-white text-[10px] text-zinc-400">
+                        待导入
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="truncate font-medium text-zinc-800">
+                        {ref ? `${ref.alt} (${ref.path})` : `正文配图 ${idx + 1}`}
+                      </div>
+                      <div className="truncate text-[11px] text-zinc-500">
+                        {img
+                          ? `已匹配文件：${img.filename}`
+                          : "等待批量导入对应图片"}
+                      </div>
+                    </div>
+                  </div>
+                  {img && (
+                    <button
+                      type="button"
+                      onClick={() => removeBodyImage(img.id)}
+                      className="text-zinc-400 hover:text-red-600"
+                    >
+                      移除
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

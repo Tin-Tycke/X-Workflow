@@ -20,6 +20,7 @@ import type {
   AngleOption,
   ArticleProject,
   ArticleSection,
+  BodyImageItem,
   ContentMode,
   CoverConfig,
   FormatSuggestion,
@@ -92,6 +93,8 @@ export interface WorkflowState {
   setIntro: (intro: string) => void;
   setCta: (cta: string) => void;
   removeFirstReplyLink: (url: string) => void;
+  setBodyImages: (images: BodyImageItem[]) => void;
+  removeBodyImage: (id: string) => void;
   addSection: () => void;
   updateSection: (id: string, patch: Partial<ArticleSection>) => void;
   removeSection: (id: string) => void;
@@ -133,6 +136,9 @@ function cloneProject(project: ArticleProject): ArticleProject {
         }))
       : [],
     firstReplyLinks: [...(project.firstReplyLinks ?? [])],
+    bodyImages: project.bodyImages
+      ? project.bodyImages.map((img) => ({ ...img }))
+      : [],
     cover: { ...project.cover },
   };
 }
@@ -718,6 +724,26 @@ export const useWorkflowStore = create<WorkflowState>()(
             ...state.project,
             firstReplyLinks: (state.project.firstReplyLinks ?? []).filter(
               (l) => l !== url
+            ),
+            updatedAt: nowIso(),
+          },
+        })),
+
+      setBodyImages: (bodyImages) =>
+        set((state) => ({
+          project: {
+            ...state.project,
+            bodyImages,
+            updatedAt: nowIso(),
+          },
+        })),
+
+      removeBodyImage: (id) =>
+        set((state) => ({
+          project: {
+            ...state.project,
+            bodyImages: (state.project.bodyImages ?? []).filter(
+              (img) => img.id !== id
             ),
             updatedAt: nowIso(),
           },

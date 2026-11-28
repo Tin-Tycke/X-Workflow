@@ -12,9 +12,12 @@ import { needsChineseTranslation, translateSingleToZh } from "@/lib/topicSummary
 interface ExportAssetsBody {
   title: string;
   bodyText: string;
+  markdownContent?: string;
+  htmlContent?: string;
   firstReplyLinks: string[];
   coverDataUrl?: string;
   sectionImages: Array<{ index: number; heading: string; dataUrl: string }>;
+  imagesDirFiles?: Array<{ fileName: string; dataUrl: string }>;
   openInFinder?: boolean;
 }
 
@@ -50,6 +53,24 @@ export async function POST(request: Request) {
     );
     savedFiles.push("正文全文.txt");
 
+    if (body.markdownContent) {
+      await writeFile(
+        path.join(exportDir, "文章.md"),
+        body.markdownContent,
+        "utf-8"
+      );
+      savedFiles.push("文章.md");
+    }
+
+    if (body.htmlContent) {
+      await writeFile(
+        path.join(exportDir, "文章-内嵌图片.html"),
+        body.htmlContent,
+        "utf-8"
+      );
+      savedFiles.push("文章-内嵌图片.html");
+    }
+
     if (body.firstReplyLinks?.length > 0) {
       await writeFile(
         path.join(exportDir, "关键参考链接.txt"),
@@ -59,12 +80,33 @@ export async function POST(request: Request) {
       savedFiles.push("关键参考链接.txt");
     }
 
+    const needImagesDir =
+      Boolean(body.markdownContent) || (body.imagesDirFiles?.length ?? 0) > 0;
+    const imagesDir = path.join(exportDir, "images");
+    if (needImagesDir) {
+      await mkdir(imagesDir, { recursive: true });
+    }
+
     if (body.coverDataUrl) {
       const decoded = decodeBase64Image(body.coverDataUrl);
       if (decoded) {
         const coverName = `00-封面-5比2.${decoded.ext}`;
         await writeFile(path.join(exportDir, coverName), decoded.buffer);
         savedFiles.push(coverName);
+        if (needImagesDir) {
+          await writeFile(path.join(imagesDir, "00-cover.png"), decoded.buffer);
+          savedFiles.push("images/00-cover.png");
+        }
+      }
+    }
+
+    if (body.imagesDirFiles && body.imagesDirFiles.length > 0) {
+      for (const item of body.imagesDirFiles) {
+        const decoded = decodeBase64Image(item.dataUrl);
+        if (!decoded) continue;
+        const safeName = path.basename(item.fileName || "image.png");
+        await writeFile(path.join(imagesDir, safeName), decoded.buffer);
+        savedFiles.push(`images/${safeName}`);
       }
     }
 
