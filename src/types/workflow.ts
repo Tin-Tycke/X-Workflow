@@ -146,6 +146,9 @@ export interface ArticleSection {
   content: string;
   imageCaption?: string;
   imageDataUrl?: string;
+  imageSourceUrl?: string;
+  imageSourceTitle?: string;
+  imageIsManual?: boolean;
   redBoxCount?: number;
 }
 

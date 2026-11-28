@@ -6,6 +6,7 @@ import {
   formatXArticleBodyOnly,
   formatXArticleHtml,
   formatXPostBody,
+  isCaptionComplete,
   runPublishChecks,
   selectKeySourceLinks,
 } from "@/lib/publishing";
@@ -16,7 +17,7 @@ describe("social_publishing pre-flight checks", () => {
     const project = createSampleProject();
     const report = runPublishChecks(project);
     expect(report.ready).toBe(true);
-    expect(report.totalCount).toBe(6);
+    expect(report.totalCount).toBe(7);
     expect(formatXPostBody(project)).toContain(project.activeTitle);
 
     const html = formatXArticleHtml(project);
@@ -103,5 +104,51 @@ describe("social_publishing pre-flight checks", () => {
     expect(html).toContain("<p>（图二）</p>");
     expect(post).toContain("（图一）");
     expect(post).toContain("（图二）");
+  });
+
+  it("blocks publishing with error-level red flags for truncated captions, irrelevant images, and off-topic source links", () => {
+    expect(
+      isCaptionComplete("原文配图（42 state AGs are trying to stop Character.AI f").ok
+    ).toBe(false);
+    expect(isCaptionComplete("原文配图（完整图注）").ok).toBe(true);
+
+    const project = createSampleProject();
+    project.topicKeyword = "Google DeepMind mass spectra molecule";
+    project.activeTitle = "谷歌质谱模型直接从光谱反推分子结构";
+    project.selectedHotTopic = {
+      id: "mass-spec",
+      title: "Interpreting mass spectra with Google DeepMind",
+      zhSummary: "谷歌用模型解析质谱",
+      summary: "DeepMind mass spectra",
+      recommendScore: 95,
+      tag: "AI",
+      source: "DeepMind",
+      channel: "english",
+      url: "https://deepmind.google/blog/interpreting-mass-spectra/",
+      heat: "推荐 95",
+    };
+    project.sections[0].imageDataUrl = "data:image/png;base64,AAA";
+    project.sections[0].imageCaption =
+      "原文配图（42 state AGs are trying to stop Character.AI f";
+    project.sections[0].imageSourceUrl =
+      "https://openai.com/index/searching-for-distant-planets-with-astra";
+    project.sections[0].imageSourceTitle =
+      "Searching for distant planets with Astra";
+    project.firstReplyLinks = [
+      "https://deepmind.google/blog/interpreting-mass-spectra/",
+      "https://openai.com/index/searching-for-distant-planets-with-astra",
+    ];
+
+    const report = runPublishChecks(project);
+    expect(report.ready).toBe(false);
+    expect(
+      report.items.find((i) => i.id === "image-caption-complete")?.passed
+    ).toBe(false);
+    expect(
+      report.items.find((i) => i.id === "image-section-relevance")?.passed
+    ).toBe(false);
+    expect(
+      report.items.find((i) => i.id === "links-in-first-reply")?.passed
+    ).toBe(false);
   });
 });

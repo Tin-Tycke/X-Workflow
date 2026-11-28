@@ -1,3 +1,7 @@
+import {
+  extractTopicKeywords,
+  isSourceRelevantToTopic,
+} from "@/lib/imageExtract";
 import { checkVoiceViolations } from "@/lib/styleRules";
 import type { ArticleProject } from "@/types/workflow";
 
@@ -247,6 +251,29 @@ export function formatXArticleHtml(project: ArticleProject): string {
   return blocks.join("\n");
 }
 
+export function isCaptionComplete(caption?: string): {
+  ok: boolean;
+  reason?: string;
+} {
+  const text = (caption ?? "").trim();
+  if (!text) return { ok: false, reason: "缺少图注" };
+  if (/(\.\.\.|…)$/.test(text)) {
+    return { ok: false, reason: "图注以省略号截断" };
+  }
+  const openCn = (text.match(/（/g) ?? []).length;
+  const closeCn = (text.match(/）/g) ?? []).length;
+  const openEn = (text.match(/\(/g) ?? []).length;
+  const closeEn = (text.match(/\)/g) ?? []).length;
+  if (openCn > closeCn || openEn > closeEn) {
+    return { ok: false, reason: "图注括号未闭合（被截断）" };
+  }
+  // Detect mid-word English truncation such as "... Character.AI f"
+  if (/\s[a-zA-Z]$/.test(text) && !/\s[aAI]$/.test(text)) {
+    return { ok: false, reason: "图注截断在半个英文词" };
+  }
+  return { ok: true };
+}
+
 export function runPublishChecks(project: ArticleProject): PublishCheckReport {
   const body = formatXPostBody(project);
   const violations = checkVoiceViolations(body);
@@ -254,12 +281,70 @@ export function runPublishChecks(project: ArticleProject): PublishCheckReport {
   const hasMiddleDot = violations.some((v) => v.rule === "禁用间隔号");
   const hasAiSlop = violations.some((v) => v.rule === "禁止铺垫表态");
   const hasBadEnding = violations.some((v) => v.rule === "结尾收束规范");
-  const keyLinksCount = (project.firstReplyLinks ?? []).filter(Boolean).length;
-  const linksWithinCap = keyLinksCount <= 3;
   const hasAnyContent = body.length >= 40;
-  const hasScreenshotHint = project.sections.some(
-    (s) => Boolean(s.imageDataUrl) || Boolean(s.imageCaption?.trim())
+
+  const topicContext = [
+    project.selectedHotTopic?.title || "",
+    project.selectedHotTopic?.zhSummary || "",
+    project.topicKeyword || "",
+    project.activeTitle || "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const primaryUrl = project.selectedHotTopic?.url?.trim();
+
+  // Real Check 1: Every attached image must have a complete, untruncated caption
+  const badCaptionSections: string[] = [];
+  // Real Check 2: Every auto-fetched image must be relevant to its section or the article topic
+  const irrelevantImageSections: string[] = [];
+
+  project.sections.forEach((sec, idx) => {
+    if (!sec.imageDataUrl) return;
+    const secLabel = `第 ${idx + 1} 节`;
+    const capCheck = isCaptionComplete(sec.imageCaption);
+    if (!capCheck.ok) {
+      badCaptionSections.push(`${secLabel}（${capCheck.reason}）`);
+    }
+
+    if (!sec.imageIsManual) {
+      const captionText = sec.imageCaption || "";
+      const hasSourceMeta =
+        Boolean(sec.imageSourceUrl) ||
+        Boolean(sec.imageSourceTitle) ||
+        captionText.includes("原文配图");
+
+      if (hasSourceMeta) {
+        const isPrimary =
+          Boolean(primaryUrl) && sec.imageSourceUrl?.trim() === primaryUrl;
+        if (!isPrimary) {
+          const secAndTopicContext = `${sec.heading} ${sec.content} ${topicContext}`;
+          const imgMetaText = `${sec.imageSourceUrl || ""} ${
+            sec.imageSourceTitle || ""
+          } ${captionText}`.toLowerCase();
+          const kws = extractTopicKeywords(secAndTopicContext);
+          const hasOverlap =
+            kws.length === 0 || kws.some((kw) => imgMetaText.includes(kw));
+          if (!hasOverlap) {
+            irrelevantImageSections.push(
+              `${secLabel}（${sec.imageSourceTitle || captionText.slice(0, 28)}）`
+            );
+          }
+        }
+      }
+    }
+  });
+
+  // Real Check 3: Every source link must be directly relevant to the article topic (and <= 3)
+  const rawLinks = (project.firstReplyLinks ?? []).filter(Boolean);
+  const irrelevantLinks = rawLinks.filter(
+    (link) =>
+      !isSourceRelevantToTopic({
+        url: link,
+        topicContext,
+        primaryUrl,
+      })
   );
+  const linksTooMany = rawLinks.length > 3;
 
   const items: PublishCheckItem[] = [
     {
@@ -290,17 +375,6 @@ export function runPublishChecks(project: ArticleProject): PublishCheckReport {
         : "通过 结尾收束克制",
     },
     {
-      id: "links-in-first-reply",
-      label: "关键参考链接精简（最多 3 条附正文末尾）",
-      passed: linksWithinCap,
-      severity: "warn",
-      detail: !linksWithinCap
-        ? `当前有 ${keyLinksCount} 条链接，建议只留最关键的 3 条放正文末尾`
-        : keyLinksCount > 0
-        ? `通过 已精选 ${keyLinksCount} 条关键出处附在正文末尾`
-        : "暂未添加参考出处链接（可选）",
-    },
-    {
       id: "body-completeness",
       label: "正文内容完整与段间空行",
       passed: hasAnyContent,
@@ -310,13 +384,38 @@ export function runPublishChecks(project: ArticleProject): PublishCheckReport {
         : "正文内容过短，请先生成或补充核心段落",
     },
     {
-      id: "screenshot-evidence",
-      label: "真实截图配图核查",
-      passed: hasScreenshotHint,
-      severity: "warn",
-      detail: hasScreenshotHint
-        ? "已标注真实截图位置（提醒：不用文字卡充数）"
-        : "暂未添加截图说明（截不到真实图可直接只给首评链接）",
+      id: "image-caption-complete",
+      label: "每张配图图注完整（不截断）",
+      passed: badCaptionSections.length === 0,
+      severity: "error",
+      detail:
+        badCaptionSections.length === 0
+          ? "通过 已配图的图注均完整"
+          : `拦截：${badCaptionSections.join("、")}`,
+    },
+    {
+      id: "image-section-relevance",
+      label: "配图与本节/主题直接相关",
+      passed: irrelevantImageSections.length === 0,
+      severity: "error",
+      detail:
+        irrelevantImageSections.length === 0
+          ? "通过 未发现跨文章错配图"
+          : `拦截：疑似无关文章配图 → ${irrelevantImageSections.join("、")}`,
+    },
+    {
+      id: "links-in-first-reply",
+      label: "文末来源链接全部与主题相关（≤3条）",
+      passed: irrelevantLinks.length === 0 && !linksTooMany,
+      severity: "error",
+      detail:
+        irrelevantLinks.length > 0
+          ? `拦截：混入无关来源链接（${irrelevantLinks.slice(0, 2).join("，")}），请移除`
+          : linksTooMany
+          ? `拦截：当前有 ${rawLinks.length} 条链接，请精简至最多 3 条核心来源`
+          : rawLinks.length > 0
+          ? `通过 已核验 ${rawLinks.length} 条主题相关来源`
+          : "通过 未挂无关外链",
     },
   ];
 

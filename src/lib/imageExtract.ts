@@ -41,7 +41,8 @@ export function extractImagesFromHtml(
 
   const pushUnique = (rawUrl: string | undefined, alt: string) => {
     if (!rawUrl) return;
-    const cleanAlt = alt.replace(/\s+/g, " ").trim().slice(0, 140);
+    // Keep full caption text intact without mid-word truncation
+    const cleanAlt = alt.replace(/\s+/g, " ").trim();
     if (cleanAlt && IGNORED_ALT_PATTERNS.test(cleanAlt)) return;
     const resolved = resolveUrl(rawUrl, sourceUrl);
     if (!resolved || seen.has(resolved)) return;
@@ -117,12 +118,51 @@ const STOP_WORDS = new Set([
   "什么",
 ]);
 
-function extractKeywords(text: string): string[] {
-  return text
-    .toLowerCase()
-    .split(/[\s,，。！？:：/()（）\-—_|"“”'‘’]+/)
-    .filter((t) => t.length >= 3 && !STOP_WORDS.has(t))
-    .slice(0, 28);
+export function extractTopicKeywords(text: string): string[] {
+  const lower = text.toLowerCase();
+  const latin = lower
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length >= 3 && !STOP_WORDS.has(t));
+  const cjkChunks = lower.match(/[\u4e00-\u9fa5]{2,}/g) ?? [];
+  const cjkTokens: string[] = [];
+  for (const chunk of cjkChunks) {
+    if (!STOP_WORDS.has(chunk)) cjkTokens.push(chunk);
+    if (chunk.length > 2) {
+      for (let i = 0; i <= chunk.length - 2; i++) {
+        const bg = chunk.slice(i, i + 2);
+        if (!STOP_WORDS.has(bg)) cjkTokens.push(bg);
+      }
+    }
+  }
+  return Array.from(new Set([...latin, ...cjkTokens])).slice(0, 40);
+}
+
+/**
+ * Checks whether a source URL / title is genuinely relevant to the article topic
+ * (or matches the article's explicit primary source URL).
+ */
+export function isSourceRelevantToTopic(params: {
+  url?: string;
+  title?: string;
+  topicContext: string;
+  primaryUrl?: string;
+}): boolean {
+  const { url = "", title = "", topicContext, primaryUrl } = params;
+  const cleanUrl = url.trim();
+  if (cleanUrl && /news\.google\.com\/rss\/articles/i.test(cleanUrl)) {
+    return false;
+  }
+  if (primaryUrl && cleanUrl && cleanUrl === primaryUrl.trim()) {
+    return true;
+  }
+  const keywords = extractTopicKeywords(topicContext);
+  if (keywords.length === 0) return true;
+  const haystack = `${cleanUrl} ${title}`.toLowerCase();
+  let hits = 0;
+  for (const kw of keywords) {
+    if (haystack.includes(kw)) hits += 1;
+  }
+  return hits >= 1;
 }
 
 /**
@@ -138,12 +178,12 @@ export function matchImagesToSections(
   const assignments: Record<string, ExtractedImageCandidate> = {};
   if (candidates.length === 0) return assignments;
 
-  const topicTokens = extractKeywords(topicContext);
+  const topicTokens = extractTopicKeywords(topicContext);
   const usedUrls = new Set<string>();
 
   for (let i = 0; i < sections.length; i++) {
     const sec = sections[i];
-    const secTokens = extractKeywords(`${sec.heading} ${sec.content}`);
+    const secTokens = extractTopicKeywords(`${sec.heading} ${sec.content}`);
 
     let best: ExtractedImageCandidate | null = null;
     let bestScore = 0;

@@ -194,25 +194,39 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
       project.selectedHotTopic?.title ||
       project.topicKeyword ||
       project.activeTitle;
-    const rawLinks = [
-      ...(project.firstReplyLinks ?? []),
-      ...(project.intelItems ?? [])
-        .filter((i) => i.selected && i.url)
-        .map((i) => i.url as string),
-    ];
-    const keyUrls = selectKeySourceLinks(
-      rawLinks,
-      topicText,
-      project.selectedHotTopic?.url,
-      3
-    );
-    const sourceUrls = keyUrls.map((url) => ({
-      url,
-      title:
-        url === project.selectedHotTopic?.url
-          ? project.selectedHotTopic.source
-          : project.intelItems?.find((i) => i.url === url)?.title || "原文出处",
-    }));
+
+    // Strictly use ONLY the article's core primary source URL (never pull unrelated items from the intel pool)
+    const primaryUrl = project.selectedHotTopic?.url?.trim();
+    let sourceUrls: Array<{ url: string; title?: string; primary?: boolean }> = [];
+
+    if (primaryUrl && !primaryUrl.includes("news.google.com")) {
+      sourceUrls = [
+        {
+          url: primaryUrl,
+          title: project.selectedHotTopic?.source || "本文核心原文",
+          primary: true,
+        },
+      ];
+    } else {
+      const rawLinks = [
+        ...(project.firstReplyLinks ?? []),
+        ...(project.intelItems ?? [])
+          .filter((i) => i.selected && i.url)
+          .map((i) => i.url as string),
+      ];
+      const keyUrls = selectKeySourceLinks(rawLinks, topicText, primaryUrl, 2);
+      sourceUrls = keyUrls.map((url) => ({
+        url,
+        title:
+          project.intelItems?.find((i) => i.url === url)?.title || "核心出处",
+      }));
+    }
+
+    if (sourceUrls.length === 0) {
+      setImageNotice("未找到本文核心原文链接，已留空不凑数（可点「配图 / 脱敏」手动指定图片）");
+      setFindingImages(false);
+      return;
+    }
 
     try {
       const res = await fetch("/api/tools/find-images", {
@@ -220,6 +234,7 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           topic: topicText,
+          primaryUrl,
           sourceUrls,
           sections: project.sections.map((s) => ({
             id: s.id,
@@ -258,13 +273,16 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
         updateSection(secId, {
           imageDataUrl: match.dataUrl,
           imageCaption: match.caption,
+          imageSourceUrl: match.sourceUrl,
+          imageSourceTitle: match.sourceTitle,
+          imageIsManual: false,
         });
       }
       setImageNotice(
         data.message ||
           (data.matchedCount
-            ? `已从原文匹配到 ${data.matchedCount} 张可解释正文的配图，请审核`
-            : "未在原文中找到能直接解释正文内容的合适配图（已跳过厂商 Logo 与不相关图）")
+            ? `已从本文核心原文匹配到 ${data.matchedCount} 张对题配图，请审核`
+            : "本文核心原文中未找到对题配图，已留空不凑数")
       );
     } catch {
       setImageNotice("抓图请求失败 请检查网络");
@@ -281,11 +299,16 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
     const idx = candidateImages.findIndex((c) => c.dataUrl === currentDataUrl);
     const next = candidateImages[(idx + 1) % candidateImages.length];
     if (next) {
+      const fullCaption =
+        next.alt && next.alt !== next.sourceTitle
+          ? `${next.sourceTitle}：${next.alt}`
+          : `原文配图（${next.sourceTitle}）`;
       updateSection(sectionId, {
         imageDataUrl: next.dataUrl,
-        imageCaption: `原文配图（${next.sourceTitle}）${
-          next.alt && next.alt !== next.sourceTitle ? ` ${next.alt}` : ""
-        }`.slice(0, 80),
+        imageCaption: fullCaption,
+        imageSourceUrl: next.sourceUrl,
+        imageSourceTitle: next.sourceTitle,
+        imageIsManual: false,
       });
     }
   };
@@ -968,6 +991,9 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
           if (screenshotSectionId) {
             updateSection(screenshotSectionId, {
               imageDataUrl: dataUrl,
+              imageIsManual: true,
+              imageSourceUrl: undefined,
+              imageSourceTitle: undefined,
               redBoxCount,
             });
           }

@@ -131,11 +131,7 @@ export function createSampleProject(): ArticleProject {
       },
     ],
     cta: "工具只是壳子 真正拉开差距的是谁先把信源核查和写作流程跑顺",
-    firstReplyLinks: [
-      "https://openai.com/news/",
-      "https://artificialanalysis.ai/",
-      "https://betteropc.com",
-    ],
+    firstReplyLinks: [],
     cover: {
       title: "10 分钟搞定 X 测评长文",
       subtitle: "搜热点 定方向 大范围收集消息 导出 Word",

@@ -1,13 +1,15 @@
 import { NextResponse } from "next/server";
 import {
   extractImagesFromHtml,
+  isSourceRelevantToTopic,
   matchImagesToSections,
   type ExtractedImageCandidate,
 } from "@/lib/imageExtract";
 
 interface FindImagesRequest {
   topic: string;
-  sourceUrls: Array<{ url: string; title?: string }>;
+  primaryUrl?: string;
+  sourceUrls: Array<{ url: string; title?: string; primary?: boolean }>;
   sections: Array<{ id: string; heading: string; content: string }>;
 }
 
@@ -51,21 +53,30 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "请求格式错误" }, { status: 400 });
   }
 
-  // Only inspect up to 3 directly relevant primary source URLs (never unrelated news feeds)
+  // Strictly allow ONLY the article's primary source(s) or URLs directly relevant to the topic
   const urls = (body.sourceUrls ?? [])
     .filter((u) => {
       try {
         const p = new URL(u.url);
         if (p.hostname.includes("news.google.com")) return false;
-        return (
-          (p.protocol === "http:" || p.protocol === "https:") &&
-          !isBlockedHost(p.hostname)
-        );
+        if (
+          (p.protocol !== "http:" && p.protocol !== "https:") ||
+          isBlockedHost(p.hostname)
+        ) {
+          return false;
+        }
+        if (u.primary) return true;
+        return isSourceRelevantToTopic({
+          url: u.url,
+          title: u.title,
+          topicContext: body.topic || "",
+          primaryUrl: body.primaryUrl,
+        });
       } catch {
         return false;
       }
     })
-    .slice(0, 3);
+    .slice(0, 2);
 
   const candidates: ExtractedImageCandidate[] = [];
 
@@ -130,11 +141,14 @@ export async function POST(request: Request) {
   for (const [secId, cand] of Object.entries(matchedMap)) {
     const found = enrichedCandidates.find((e) => e.url === cand.url);
     if (found) {
+      // Store full caption without truncating mid-word
+      const fullCaption =
+        found.alt && found.alt !== found.sourceTitle
+          ? `${found.sourceTitle}：${found.alt}`
+          : `原文配图（${found.sourceTitle}）`;
       sectionMatches[secId] = {
         dataUrl: found.dataUrl,
-        caption: `原文配图（${found.sourceTitle}）${
-          found.alt && found.alt !== found.sourceTitle ? ` ${found.alt}` : ""
-        }`.slice(0, 80),
+        caption: fullCaption,
         sourceUrl: found.sourceUrl,
         sourceTitle: found.sourceTitle,
       };
