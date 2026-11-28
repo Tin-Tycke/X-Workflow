@@ -33,56 +33,13 @@ async function fetchImageAsDataUrl(url: string): Promise<string | null> {
     });
     if (!res.ok) return null;
     const ct = (res.headers.get("content-type") || "").split(";")[0].trim();
-    if (!ct.startsWith("image/")) return null;
+    if (!ct.startsWith("image/") || ct.includes("svg")) return null;
     const arr = await res.arrayBuffer();
-    // Skip tiny tracking images (< 6KB) or huge > 4MB files
-    if (arr.byteLength < 6000 || arr.byteLength > 4_000_000) return null;
+    // Skip tiny icons (< 12KB) or huge > 4MB files
+    if (arr.byteLength < 12_000 || arr.byteLength > 4_000_000) return null;
     return `data:${ct};base64,${Buffer.from(arr).toString("base64")}`;
   } catch {
     return null;
-  }
-}
-
-async function fetchWikimediaFallback(
-  topic: string
-): Promise<ExtractedImageCandidate[]> {
-  try {
-    const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(
-      topic
-    )}&gsrnamespace=6&gsrlimit=6&prop=imageinfo&iiprop=url|mime&iiurlwidth=1200&format=json`;
-    const res = await fetch(url, {
-      signal: AbortSignal.timeout(5000),
-      headers: { "User-Agent": "X-Workflow/0.3" },
-    });
-    if (!res.ok) return [];
-    const data = (await res.json()) as {
-      query?: {
-        pages?: Record<
-          string,
-          {
-            title?: string;
-            imageinfo?: Array<{ thumburl?: string; url?: string; mime?: string }>;
-          }
-        >;
-      };
-    };
-    const pages = Object.values(data.query?.pages ?? {});
-    const out: ExtractedImageCandidate[] = [];
-    for (const p of pages) {
-      const info = p.imageinfo?.[0];
-      const imgUrl = info?.thumburl || info?.url;
-      if (!imgUrl || !info?.mime?.startsWith("image/")) continue;
-      if (info.mime.includes("svg")) continue;
-      out.push({
-        url: imgUrl,
-        alt: (p.title || topic).replace(/^File:/i, ""),
-        sourceTitle: "Wikimedia Commons",
-        sourceUrl: imgUrl,
-      });
-    }
-    return out;
-  } catch {
-    return [];
   }
 }
 
@@ -94,10 +51,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "请求格式错误" }, { status: 400 });
   }
 
+  // Only inspect up to 3 directly relevant primary source URLs (never unrelated news feeds)
   const urls = (body.sourceUrls ?? [])
     .filter((u) => {
       try {
         const p = new URL(u.url);
+        if (p.hostname.includes("news.google.com")) return false;
         return (
           (p.protocol === "http:" || p.protocol === "https:") &&
           !isBlockedHost(p.hostname)
@@ -106,7 +65,7 @@ export async function POST(request: Request) {
         return false;
       }
     })
-    .slice(0, 8);
+    .slice(0, 3);
 
   const candidates: ExtractedImageCandidate[] = [];
 
@@ -132,25 +91,19 @@ export async function POST(request: Request) {
     }
   }
 
-  if (candidates.length < (body.sections?.length || 3)) {
-    const wikiCands = await fetchWikimediaFallback(body.topic || "technology");
-    candidates.push(...wikiCands);
-  }
-
   // Deduplicate candidates by URL
   const uniqueMap = new Map<string, ExtractedImageCandidate>();
   for (const c of candidates) {
     if (!uniqueMap.has(c.url)) uniqueMap.set(c.url, c);
   }
-  const uniqueCandidates = Array.from(uniqueMap.values()).slice(0, 14);
+  const uniqueCandidates = Array.from(uniqueMap.values()).slice(0, 10);
 
-  // Convert up to 10 candidate images to dataUrls in parallel so they render & export reliably
   const enrichedCandidates: Array<
     ExtractedImageCandidate & { dataUrl: string }
   > = [];
 
   const fetched = await Promise.allSettled(
-    uniqueCandidates.slice(0, 10).map(async (c) => {
+    uniqueCandidates.map(async (c) => {
       const dataUrl = await fetchImageAsDataUrl(c.url);
       if (!dataUrl) return null;
       return { ...c, dataUrl };
@@ -165,7 +118,8 @@ export async function POST(request: Request) {
 
   const matchedMap = matchImagesToSections(
     body.sections ?? [],
-    enrichedCandidates
+    enrichedCandidates,
+    body.topic || ""
   );
 
   const sectionMatches: Record<
@@ -187,10 +141,16 @@ export async function POST(request: Request) {
     }
   }
 
+  const matchedCount = Object.keys(sectionMatches).length;
+
   return NextResponse.json({
     ok: true,
     candidateCount: enrichedCandidates.length,
-    matchedCount: Object.keys(sectionMatches).length,
+    matchedCount,
+    message:
+      matchedCount === 0
+        ? "未在原文中找到能直接解释正文内容的合适配图（已过滤厂商 Logo 与不相关图，宁缺毋滥）"
+        : `已从原文匹配到 ${matchedCount} 张可解释正文的配图，请审核`,
     sectionMatches,
     candidates: enrichedCandidates.map((c) => ({
       url: c.url,

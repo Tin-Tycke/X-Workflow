@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { idbStorage } from "@/lib/idbStorage";
+import { selectKeySourceLinks } from "@/lib/publishing";
 import {
   buildAngleOptions,
   buildAutoFilledDraft,
@@ -70,6 +71,7 @@ export interface WorkflowState {
   setActiveTitle: (title: string) => void;
   setIntro: (intro: string) => void;
   setCta: (cta: string) => void;
+  removeFirstReplyLink: (url: string) => void;
   addSection: () => void;
   updateSection: (id: string, patch: Partial<ArticleSection>) => void;
   removeSection: (id: string) => void;
@@ -448,8 +450,13 @@ export const useWorkflowStore = create<WorkflowState>()(
           const intelLinks = (state.project.intelItems ?? [])
             .filter((i) => i.selected && i.url)
             .map((i) => i.url as string);
-          const mergedLinks = Array.from(
-            new Set([...(payload.firstReplyLinks ?? []), ...intelLinks])
+          const mergedLinks = selectKeySourceLinks(
+            [...(payload.firstReplyLinks ?? []), ...intelLinks],
+            state.project.selectedHotTopic?.title ||
+              state.project.topicKeyword ||
+              payload.activeTitle,
+            state.project.selectedHotTopic?.url,
+            3
           );
           return {
             currentStep: 2,
@@ -535,6 +542,17 @@ export const useWorkflowStore = create<WorkflowState>()(
           project: {
             ...state.project,
             cta,
+            updatedAt: nowIso(),
+          },
+        })),
+
+      removeFirstReplyLink: (url) =>
+        set((state) => ({
+          project: {
+            ...state.project,
+            firstReplyLinks: (state.project.firstReplyLinks ?? []).filter(
+              (l) => l !== url
+            ),
             updatedAt: nowIso(),
           },
         })),

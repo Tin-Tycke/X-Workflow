@@ -46,6 +46,76 @@ export function parseDataUrlImage(
   return { base64: match[2], ext };
 }
 
+const AUTHORITATIVE_DOMAINS = [
+  "deepmind.google",
+  "openai.com",
+  "anthropic.com",
+  "blog.google",
+  "arxiv.org",
+  "github.com",
+  "huggingface.co",
+  "apple.com",
+  "nvidia.com",
+  "x.ai",
+  "meta.com",
+];
+
+/**
+ * Selects at most `maxCount` (default 3) key reference links directly relevant
+ * to the current topic, filtering out noisy Google News redirect URLs and
+ * unrelated feed links.
+ */
+export function selectKeySourceLinks(
+  links: string[],
+  topicKeyword: string,
+  primaryUrl?: string,
+  maxCount = 3
+): string[] {
+  const cleanedPrimary = primaryUrl?.trim();
+  const seen = new Set<string>();
+  const validLinks: string[] = [];
+
+  const pushIfValid = (raw?: string) => {
+    const u = raw?.trim();
+    if (!u || seen.has(u)) return;
+    try {
+      const parsed = new URL(u);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return;
+      if (parsed.hostname.includes("news.google.com")) return;
+      seen.add(u);
+      validLinks.push(u);
+    } catch {
+      // ignore invalid URLs
+    }
+  };
+
+  pushIfValid(cleanedPrimary);
+  for (const l of links) pushIfValid(l);
+
+  const keywords = topicKeyword
+    .toLowerCase()
+    .split(/[\s,，。！？:：/()（）\-]+/)
+    .filter((w) => w.length >= 3);
+
+  const scored = validLinks.map((url, idx) => {
+    const lower = url.toLowerCase();
+    let score = 0;
+    if (cleanedPrimary && url === cleanedPrimary) score += 100;
+    for (const kw of keywords) {
+      if (lower.includes(kw)) score += 15;
+    }
+    if (AUTHORITATIVE_DOMAINS.some((d) => lower.includes(d))) score += 6;
+    return { url, score, idx };
+  });
+
+  scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
+
+  // If we have topic keywords, drop clearly unrelated non-primary links when we already have relevant ones
+  const relevant = scored.filter((s) => s.score >= 15);
+  const chosen = relevant.length > 0 ? relevant : scored;
+  return chosen.slice(0, maxCount).map((s) => s.url);
+}
+
 export function formatXPostBody(project: ArticleProject): string {
   const parts: string[] = [];
   if (project.activeTitle.trim()) {
@@ -66,6 +136,10 @@ export function formatXPostBody(project: ArticleProject): string {
   }
   if (project.cta.trim()) {
     parts.push(project.cta.trim());
+  }
+  const keyLinks = (project.firstReplyLinks ?? []).filter(Boolean).slice(0, 3);
+  if (keyLinks.length > 0) {
+    parts.push(`参考出处\n${keyLinks.join("\n")}`);
   }
   return parts.join("\n\n").trim();
 }
@@ -90,6 +164,10 @@ export function formatXArticleBodyOnly(project: ArticleProject): string {
   }
   if (project.cta.trim()) {
     parts.push(project.cta.trim());
+  }
+  const keyLinks = (project.firstReplyLinks ?? []).filter(Boolean).slice(0, 3);
+  if (keyLinks.length > 0) {
+    parts.push(`参考出处\n${keyLinks.join("\n")}`);
   }
   return parts.join("\n\n").trim();
 }
@@ -136,6 +214,15 @@ export function formatXArticleHtml(project: ArticleProject): string {
     pushParagraphs(project.cta);
   }
 
+  const keyLinks = (project.firstReplyLinks ?? []).filter(Boolean).slice(0, 3);
+  if (keyLinks.length > 0) {
+    blocks.push(`<h2>参考出处</h2>`);
+    for (const link of keyLinks) {
+      const safe = escapeHtml(link);
+      blocks.push(`<p><a href="${safe}">${safe}</a></p>`);
+    }
+  }
+
   return blocks.join("\n");
 }
 
@@ -146,8 +233,8 @@ export function runPublishChecks(project: ArticleProject): PublishCheckReport {
   const hasMiddleDot = violations.some((v) => v.rule === "禁用间隔号");
   const hasAiSlop = violations.some((v) => v.rule === "禁止铺垫表态");
   const hasBadEnding = violations.some((v) => v.rule === "结尾收束规范");
-  const hasLinkInBody = /https?:\/\/\S+/i.test(body);
-  const hasFirstReplyLinks = (project.firstReplyLinks ?? []).length > 0;
+  const keyLinksCount = (project.firstReplyLinks ?? []).filter(Boolean).length;
+  const linksWithinCap = keyLinksCount <= 3;
   const hasAnyContent = body.length >= 40;
   const hasScreenshotHint = project.sections.some(
     (s) => Boolean(s.imageDataUrl) || Boolean(s.imageCaption?.trim())
@@ -183,14 +270,14 @@ export function runPublishChecks(project: ArticleProject): PublishCheckReport {
     },
     {
       id: "links-in-first-reply",
-      label: "出处链接放首评 不塞正文",
-      passed: !hasLinkInBody,
+      label: "关键参考链接精简（最多 3 条附正文末尾）",
+      passed: linksWithinCap,
       severity: "warn",
-      detail: hasLinkInBody
-        ? "正文里包含 http 链接，建议移到首评链接区"
-        : hasFirstReplyLinks
-        ? `通过 已整理 ${project.firstReplyLinks.length} 条首评链接`
-        : "正文无外链（如引用了数据请补充首评出处）",
+      detail: !linksWithinCap
+        ? `当前有 ${keyLinksCount} 条链接，建议只留最关键的 3 条放正文末尾`
+        : keyLinksCount > 0
+        ? `通过 已精选 ${keyLinksCount} 条关键出处附在正文末尾`
+        : "暂未添加参考出处链接（可选）",
     },
     {
       id: "body-completeness",

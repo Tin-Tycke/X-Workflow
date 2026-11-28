@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertTriangle,
   ArrowDown,
@@ -17,15 +17,18 @@ import {
   Trash2,
   Undo2,
   Wand2,
+  X,
 } from "lucide-react";
 import { ScreenshotEditorModal } from "@/components/ScreenshotEditorModal";
 import { validateProviderConfig } from "@/lib/providers";
+import { selectKeySourceLinks } from "@/lib/publishing";
 import {
   buildDraftPrompt,
   parseDraftFromAIResponse,
   type GeneratedDraftPayload,
 } from "@/lib/research";
 import { checkVoiceViolations, sanitizeVoiceText } from "@/lib/styleRules";
+import { needsChineseTranslation } from "@/lib/topicSummary";
 import { useSettingsStore } from "@/store/useSettingsStore";
 import { useWorkflowStore } from "@/store/useWorkflowStore";
 
@@ -40,6 +43,7 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
     setActiveTitle,
     setIntro,
     setCta,
+    removeFirstReplyLink,
     addSection,
     updateSection,
     removeSection,
@@ -78,6 +82,38 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
   const [copiedLinks, setCopiedLinks] = useState(false);
   const [showPasteBox, setShowPasteBox] = useState(false);
   const [pasteText, setPasteText] = useState("");
+  const [titleGlossMap, setTitleGlossMap] = useState<Record<string, string>>({});
+
+  // Auto-fetch concise Chinese gloss for English main/candidate titles so user can verify direction at a glance
+  useEffect(() => {
+    const titlesToCheck = [
+      project.activeTitle,
+      ...(project.titleCandidates ?? []),
+    ]
+      .map((t) => t.trim())
+      .filter((t) => needsChineseTranslation(t) && !titleGlossMap[t]);
+
+    if (titlesToCheck.length === 0) return;
+
+    let cancelled = false;
+    fetch("/api/tools/translate-titles", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ titles: titlesToCheck }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { translations?: Record<string, string> } | null) => {
+        if (cancelled || !data?.translations) return;
+        setTitleGlossMap((prev) => ({ ...prev, ...data.translations }));
+      })
+      .catch(() => {
+        // non-blocking
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [project.activeTitle, project.titleCandidates, titleGlossMap]);
 
   const combinedText = [
     project.activeTitle,
@@ -150,29 +186,36 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
   const handleAutoFindImages = async () => {
     setFindingImages(true);
     setImageNotice(null);
-    const sourceUrls: Array<{ url: string; title?: string }> = [];
-    const seen = new Set<string>();
-    const addUrl = (url?: string, title?: string) => {
-      if (!url || seen.has(url)) return;
-      seen.add(url);
-      sourceUrls.push({ url, title });
-    };
-    if (project.selectedHotTopic?.url) {
-      addUrl(project.selectedHotTopic.url, project.selectedHotTopic.source);
-    }
-    for (const item of project.intelItems ?? []) {
-      if (item.selected && item.url) addUrl(item.url, item.title);
-    }
-    for (const link of project.firstReplyLinks ?? []) {
-      addUrl(link, "核实出处");
-    }
+    const topicText =
+      project.selectedHotTopic?.title ||
+      project.topicKeyword ||
+      project.activeTitle;
+    const rawLinks = [
+      ...(project.firstReplyLinks ?? []),
+      ...(project.intelItems ?? [])
+        .filter((i) => i.selected && i.url)
+        .map((i) => i.url as string),
+    ];
+    const keyUrls = selectKeySourceLinks(
+      rawLinks,
+      topicText,
+      project.selectedHotTopic?.url,
+      3
+    );
+    const sourceUrls = keyUrls.map((url) => ({
+      url,
+      title:
+        url === project.selectedHotTopic?.url
+          ? project.selectedHotTopic.source
+          : project.intelItems?.find((i) => i.url === url)?.title || "原文出处",
+    }));
 
     try {
       const res = await fetch("/api/tools/find-images", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          topic: project.activeTitle || project.topicKeyword,
+          topic: topicText,
           sourceUrls,
           sections: project.sections.map((s) => ({
             id: s.id,
@@ -185,6 +228,7 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
         ok?: boolean;
         matchedCount?: number;
         candidateCount?: number;
+        message?: string;
         sectionMatches?: Record<
           string,
           { dataUrl: string; caption: string; sourceUrl: string; sourceTitle: string }
@@ -213,9 +257,10 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
         });
       }
       setImageNotice(
-        `AI 已从原文及公开图源抓回 ${data.candidateCount ?? 0} 张真实图片 并自动匹配到 ${
-          data.matchedCount ?? 0
-        } 个大段落 请直接审核（可一键换图 脱敏或移除）`
+        data.message ||
+          (data.matchedCount
+            ? `已从原文匹配到 ${data.matchedCount} 张可解释正文的配图，请审核`
+            : "未在原文中找到能直接解释正文内容的合适配图（已跳过厂商 Logo 与不相关图）")
       );
     } catch {
       setImageNotice("抓图请求失败 请检查网络");
@@ -543,22 +588,38 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
           className="w-full border-b border-zinc-200 bg-transparent pb-3 text-xl font-semibold text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none"
         />
 
+        {titleGlossMap[project.activeTitle.trim()] && (
+          <p className="text-xs text-indigo-700">
+            中文大意：{titleGlossMap[project.activeTitle.trim()]}
+          </p>
+        )}
+
         {project.titleCandidates.length > 0 && (
           <div className="flex flex-wrap gap-2 pt-1">
-            {project.titleCandidates.map((title, idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => setActiveTitle(title)}
-                className={`max-w-full truncate rounded-full border px-3 py-1 text-xs transition ${
-                  project.activeTitle === title
-                    ? "border-indigo-300 bg-indigo-50 font-medium text-indigo-700"
-                    : "border-zinc-200 text-zinc-500 hover:border-zinc-300 hover:text-zinc-800"
-                }`}
-              >
-                标题 {idx + 1}：{title}
-              </button>
-            ))}
+            {project.titleCandidates.map((title, idx) => {
+              const gloss = titleGlossMap[title.trim()];
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => setActiveTitle(title)}
+                  className={`max-w-full rounded-xl border px-3 py-1.5 text-left text-xs transition ${
+                    project.activeTitle === title
+                      ? "border-indigo-300 bg-indigo-50 font-medium text-indigo-700"
+                      : "border-zinc-200 text-zinc-600 hover:border-zinc-300 hover:text-zinc-900"
+                  }`}
+                >
+                  <div className="truncate">
+                    标题 {idx + 1}：{title}
+                  </div>
+                  {gloss && (
+                    <div className="mt-0.5 truncate text-[11px] font-normal text-zinc-500">
+                      {gloss}
+                    </div>
+                  )}
+                </button>
+              );
+            })}
           </div>
         )}
       </section>
@@ -829,32 +890,43 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
         />
       </section>
 
-      {/* First-reply links */}
+      {/* Key reference links (max 3, appended directly at the end of article body) */}
       {(project.firstReplyLinks ?? []).length > 0 && (
         <section className="space-y-2.5 rounded-xl border border-zinc-200 bg-zinc-50/60 p-4">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-zinc-700">
-              首评链接（发在第一条回复 不塞正文）
+              关键参考链接（最多 3 条，自动附在正文末尾）
             </span>
             <button
               type="button"
               onClick={handleCopyFirstReplyLinks}
               className="inline-flex items-center gap-1 text-xs text-indigo-600 hover:underline"
             >
-              {copiedLinks ? "已复制首评链接" : "一键复制首评链接"}
+              {copiedLinks ? "已复制链接" : "复制链接"}
             </button>
           </div>
-          <ul className="space-y-1 text-xs text-zinc-500">
-            {(project.firstReplyLinks ?? []).map((link, i) => (
-              <li key={i} className="truncate">
+          <ul className="space-y-1.5 text-xs text-zinc-500">
+            {(project.firstReplyLinks ?? []).slice(0, 3).map((link, i) => (
+              <li
+                key={i}
+                className="flex items-center justify-between gap-2"
+              >
                 <a
                   href={link}
                   target="_blank"
                   rel="noreferrer"
-                  className="hover:text-indigo-600 hover:underline"
+                  className="truncate hover:text-indigo-600 hover:underline"
                 >
                   {link}
                 </a>
+                <button
+                  type="button"
+                  onClick={() => removeFirstReplyLink(link)}
+                  aria-label="移除参考链接"
+                  className="shrink-0 rounded p-0.5 text-zinc-400 hover:bg-zinc-200/70 hover:text-red-600"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
               </li>
             ))}
           </ul>

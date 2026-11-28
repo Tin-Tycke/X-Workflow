@@ -6,6 +6,7 @@ import {
   formatXArticleHtml,
   formatXPostBody,
   runPublishChecks,
+  selectKeySourceLinks,
 } from "@/lib/publishing";
 import { createSampleProject } from "@/lib/templates";
 
@@ -24,11 +25,16 @@ describe("social_publishing pre-flight checks", () => {
     expect(formatXArticleBodyOnly(project)).not.toContain(project.activeTitle);
   });
 
-  it("flags middle dots, AI slop, bad endings, and inline body links", () => {
+  it("flags middle dots, AI slop, bad endings, and more than 3 reference links", () => {
     const project = createSampleProject();
     project.activeTitle = "先说人话：OpenAI · 新模型发布";
-    project.intro = "看这个链接 https://openai.com/news/";
     project.cta = "你怎么看？评论区聊聊";
+    project.firstReplyLinks = [
+      "https://openai.com/1",
+      "https://openai.com/2",
+      "https://openai.com/3",
+      "https://openai.com/4",
+    ];
 
     const report = runPublishChecks(project);
     expect(report.ready).toBe(false);
@@ -42,6 +48,29 @@ describe("social_publishing pre-flight checks", () => {
     expect(
       report.items.find((i) => i.id === "links-in-first-reply")?.passed
     ).toBe(false);
+  });
+
+  it("selects at most 3 relevant source links, filters Google News redirects, and appends them to body", () => {
+    const picked = selectKeySourceLinks(
+      [
+        "https://news.google.com/rss/articles/CBMi_noisy_redirect",
+        "https://www.theverge.com/character-ai-unrelated",
+        "https://deepmind.google/blog/interpreting-mass-spectra/",
+        "https://arxiv.org/abs/2611.33161",
+        "https://github.com/google-deepmind/mass-spectra",
+      ],
+      "interpreting mass spectra deepmind",
+      "https://deepmind.google/blog/interpreting-mass-spectra/",
+      3
+    );
+    expect(picked.length).toBeLessThanOrEqual(3);
+    expect(picked[0]).toBe("https://deepmind.google/blog/interpreting-mass-spectra/");
+    expect(picked.some((u) => u.includes("news.google.com"))).toBe(false);
+
+    const project = createSampleProject();
+    project.firstReplyLinks = picked;
+    expect(formatXArticleBodyOnly(project)).toContain("参考出处");
+    expect(formatXArticleHtml(project)).toContain("<h2>参考出处</h2>");
   });
 
   it("inserts （图一）（图二） markers right below sections that have images and matches local filenames", () => {
