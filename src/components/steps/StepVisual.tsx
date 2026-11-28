@@ -7,7 +7,6 @@ import {
   Copy,
   Download,
   Loader2,
-  Move,
   RotateCcw,
   Shuffle,
   Sparkles,
@@ -70,15 +69,6 @@ const COVER_THEMES: Array<{
     accent: "#818cf8",
   },
   {
-    id: "minimal-light",
-    name: "极简浅白",
-    bgFrom: "#ffffff",
-    bgTo: "#eef2ff",
-    text: "#18181b",
-    subText: "#52525b",
-    accent: "#4f46e5",
-  },
-  {
     id: "obsidian",
     name: "极客黑曜",
     bgFrom: "#111215",
@@ -88,26 +78,18 @@ const COVER_THEMES: Array<{
     accent: "#f59e0b",
   },
   {
-    id: "cyber-blue",
-    name: "科技蓝紫",
-    bgFrom: "#0f172a",
-    bgTo: "#1e3a8a",
-    text: "#ffffff",
-    subText: "#cbd5e1",
-    accent: "#38bdf8",
-  },
-  {
-    id: "sunset-grid",
-    name: "暮光暖调",
-    bgFrom: "#18181b",
-    bgTo: "#7c2d12",
-    text: "#ffffff",
-    subText: "#fed7aa",
-    accent: "#fb923c",
+    id: "minimal-light",
+    name: "极简浅白",
+    bgFrom: "#ffffff",
+    bgTo: "#eef2ff",
+    text: "#18181b",
+    subText: "#52525b",
+    accent: "#4f46e5",
   },
 ];
 
-const COVER_LAYOUTS = LAYOUT_PRESETS;
+// Only display the 6 clean typography presets in the UI (legacy layout IDs remain render-compatible)
+const COVER_LAYOUTS = LAYOUT_PRESETS.slice(0, 6);
 
 const COVER_FONTS: Array<{ id: CoverFont; name: string; cssFamily: string }> = [
   {
@@ -984,240 +966,136 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
   };
 
   return (
-    <div className="space-y-10">
-      {/* 5:2 Cover Studio */}
-      <section className="space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-semibold text-zinc-900">
-              5:2 主题封面工坊（精确 1500 × 600）
-            </h2>
-            <p className="text-xs text-zinc-500">
-              画布上主标题 副标题 角标与 Logo 均可鼠标自由拖动摆放
-            </p>
-          </div>
+    <div className="space-y-6">
+      {/* Compact Header + Primary Actions */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-sm font-semibold text-zinc-900">
+            5:2 封面（1500 × 600）
+          </h2>
+          <p className="text-xs text-zinc-500">
+            {activeDrag
+              ? `正在拖动：${dragLabelMap[activeDrag]}`
+              : hoverTarget
+              ? `按住可拖动：${dragLabelMap[hoverTarget]}`
+              : "画布文字可直接拖动并自动居中吸附"}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={randomizingCopy}
+            onClick={() => void handleAiRandomizeCopy()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-50"
+          >
+            {randomizingCopy ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Shuffle className="h-3.5 w-3.5 text-indigo-600" />
+            )}
+            换一版
+          </button>
+
+          <button
+            type="button"
+            onClick={handleResetPositions}
+            className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-600 transition hover:bg-zinc-50 hover:text-zinc-900"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            重置位置
+          </button>
+
           <button
             type="button"
             onClick={handleExportCoverPng}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 px-4 py-2 text-xs font-medium text-white transition hover:bg-zinc-800"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-zinc-800"
           >
             {savedNotice ? (
               <>
                 <Check className="h-3.5 w-3.5 text-emerald-400" />
-                已保存 1500×600 PNG
+                已下载 PNG
               </>
             ) : (
               <>
                 <Download className="h-3.5 w-3.5" />
-                下载 5:2 高清封面 PNG
+                下载 5:2 封面
               </>
             )}
           </button>
         </div>
+      </div>
 
-        {/* One-Click AI Cover Generator Bar */}
-        <div className="space-y-3 rounded-2xl border border-indigo-100 bg-indigo-50/40 p-4">
+      {/* Canvas First */}
+      <div className="overflow-hidden rounded-2xl border border-zinc-200 shadow-xs">
+        <canvas
+          ref={canvasRef}
+          onMouseDown={handleCanvasMouseDown}
+          onMouseMove={handleCanvasMouseMove}
+          onMouseUp={handleCanvasMouseUp}
+          onMouseLeave={() => {
+            handleCanvasMouseUp();
+            setHoverTarget(null);
+          }}
+          className={`block aspect-[5/2] w-full bg-white ${
+            activeDrag
+              ? "cursor-grabbing"
+              : hoverTarget
+              ? "cursor-grab"
+              : "cursor-default"
+          }`}
+        />
+      </div>
+
+      {/* Focused Style Controls: 6 Clean Layouts + Pills + Font + Theme */}
+      <div className="space-y-3 rounded-2xl border border-zinc-200 bg-zinc-50/50 p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="w-10 text-xs text-zinc-500">布局</span>
+          {COVER_LAYOUTS.map((l) => (
+            <button
+              key={l.id}
+              type="button"
+              onClick={() => handleSwitchLayout(l.id)}
+              className={`rounded-lg px-2.5 py-1 text-xs transition ${
+                layout === l.id
+                  ? "bg-zinc-900 font-medium text-white"
+                  : "border border-zinc-200 bg-white text-zinc-600 hover:text-zinc-900"
+              }`}
+            >
+              {l.name}
+            </button>
+          ))}
+        </div>
+
+        {layoutPreset.defaultPills.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
+            <span className="w-10 text-xs text-zinc-500">标签</span>
             <input
               type="text"
-              value={styleHint}
-              onChange={(e) => setStyleHint(e.target.value)}
-              placeholder="可选：视觉风格提示（如 经济学人杂志插画 / 写实科技摄影 / 极简 3D 质感）..."
-              className="min-w-[220px] flex-1 rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none"
+              value={
+                project.cover.pills !== undefined
+                  ? project.cover.pills
+                  : layoutPreset.defaultPills.join(" ")
+              }
+              onChange={(e) => updateCover({ pills: e.target.value })}
+              placeholder="空格分隔，清空即隐藏"
+              className="min-w-[240px] flex-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs text-zinc-800 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none"
             />
-            <button
-              type="button"
-              onClick={() => void handleAiGenerateCover()}
-              disabled={generatingCover}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-medium text-white transition hover:bg-indigo-500 disabled:opacity-60"
-            >
-              {generatingCover ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Sparkles className="h-3.5 w-3.5" />
-              )}
-              {generatingCover
-                ? "AI 生图中..."
-                : isApiReady
-                ? `一键 AI 生图（${currentProvider.shortName}）`
-                : "生成生图 Prompt"}
-            </button>
-
-            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50">
-              <Upload className="h-3.5 w-3.5" />
-              上传底图
-              <input
-                type="file"
-                accept="image/*"
-                onChange={handleUploadCustomBg}
-                className="hidden"
-              />
-            </label>
-
-            {aiBgDataUrl && (
+            {displayPills.length > 0 && (
               <button
                 type="button"
-                onClick={() => updateCover({ aiBgDataUrl: undefined })}
-                className="inline-flex items-center gap-1 rounded-xl border border-zinc-200 bg-white px-2.5 py-2 text-xs text-zinc-500 hover:text-red-600"
+                onClick={() => updateCover({ pills: "" })}
+                className="text-xs text-zinc-400 hover:text-red-600"
               >
-                <Trash2 className="h-3.5 w-3.5" />
-                清底图
+                隐藏
               </button>
             )}
           </div>
+        )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500">
-            <label className="inline-flex cursor-pointer items-center gap-2">
-              <input
-                type="checkbox"
-                checked={hideText}
-                onChange={(e) => updateCover({ hideText: e.target.checked })}
-                className="h-3.5 w-3.5 accent-indigo-600"
-              />
-              <span>纯 AI 画面（不叠加文字）</span>
-            </label>
-            {!isApiReady && (
-              <button
-                type="button"
-                onClick={onOpenSettings}
-                className="text-indigo-600 hover:underline"
-              >
-                配置 API Key 后支持一键生图与 AI 换文案
-              </button>
-            )}
-          </div>
-
-          {coverNotice && (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs text-zinc-700">
-              <span>{coverNotice}</span>
-              {copiedArtPrompt && (
-                <span className="inline-flex items-center gap-1 text-emerald-600">
-                  <Copy className="h-3 w-3" />
-                  Prompt 已复制
-                </span>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Live 1500x600 Interactive Canvas */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-[11px] text-zinc-500">
-            <span className="inline-flex items-center gap-1">
-              <Move className="h-3 w-3 text-indigo-600" />
-              {activeDrag
-                ? `正在拖动：${dragLabelMap[activeDrag]}`
-                : hoverTarget
-                ? `按住可拖动：${dragLabelMap[hoverTarget]}`
-                : "鼠标按住画布上的主标题、副标题、角标或 Logo 可自由拖动"}
-            </span>
-            <button
-              type="button"
-              onClick={handleResetPositions}
-              className="inline-flex items-center gap-1 text-zinc-500 hover:text-zinc-900"
-            >
-              <RotateCcw className="h-3 w-3" />
-              重置位置
-            </button>
-          </div>
-          <div className="overflow-hidden rounded-2xl border border-zinc-200 shadow-xs">
-            <canvas
-              ref={canvasRef}
-              onMouseDown={handleCanvasMouseDown}
-              onMouseMove={handleCanvasMouseMove}
-              onMouseUp={handleCanvasMouseUp}
-              onMouseLeave={() => {
-                handleCanvasMouseUp();
-                setHoverTarget(null);
-              }}
-              className={`block aspect-[5/2] w-full bg-white ${
-                activeDrag
-                  ? "cursor-grabbing"
-                  : hoverTarget
-                  ? "cursor-grab"
-                  : "cursor-default"
-              }`}
-            />
-          </div>
-        </div>
-
-        {/* Layout / Font / Theme / Title Size / Logo Controls */}
-        <div className="space-y-3 rounded-2xl border border-zinc-200 bg-zinc-50/50 p-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="w-12 text-xs text-zinc-500">布局</span>
-            {COVER_LAYOUTS.map((l) => (
-              <button
-                key={l.id}
-                type="button"
-                onClick={() => handleSwitchLayout(l.id)}
-                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs transition ${
-                  layout === l.id
-                    ? "bg-zinc-900 font-medium text-white"
-                    : "border border-zinc-200 bg-white text-zinc-600 hover:text-zinc-900"
-                }`}
-              >
-                <span>{l.name}</span>
-                {l.tag && (
-                  <span
-                    className={`rounded px-1 text-[10px] ${
-                      layout === l.id
-                        ? "bg-white/20 text-white"
-                        : "bg-indigo-50 text-indigo-600"
-                    }`}
-                  >
-                    {l.tag}
-                  </span>
-                )}
-              </button>
-            ))}
-          </div>
-
-          {layoutPreset.defaultPills.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="w-12 text-xs text-zinc-500">标签</span>
-              <input
-                type="text"
-                value={
-                  project.cover.pills !== undefined
-                    ? project.cover.pills
-                    : layoutPreset.defaultPills.join(" ")
-                }
-                onChange={(e) => updateCover({ pills: e.target.value })}
-                placeholder="空格分隔，清空即隐藏标签"
-                className="min-w-[260px] flex-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs text-zinc-800 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none"
-              />
-              {displayPills.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => updateCover({ pills: "" })}
-                  className="text-xs text-zinc-400 hover:text-red-600"
-                >
-                  隐藏标签
-                </button>
-              )}
-            </div>
-          )}
-
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="w-12 text-xs text-zinc-500">字体</span>
-            {COVER_FONTS.map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => updateCover({ font: f.id })}
-                className={`rounded-lg px-2.5 py-1 text-xs transition ${
-                  fontMeta.id === f.id
-                    ? "bg-zinc-900 font-medium text-white"
-                    : "border border-zinc-200 bg-white text-zinc-600 hover:text-zinc-900"
-                }`}
-              >
-                {f.name}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="w-12 text-xs text-zinc-500">配色</span>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="w-10 text-xs text-zinc-500">配色</span>
             {COVER_THEMES.map((t) => (
               <button
                 key={t.id}
@@ -1234,146 +1112,37 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
             ))}
           </div>
 
-          {/* Company Logo Hero Selector + Move/Resize Controls */}
-          <div className="space-y-2.5 border-t border-zinc-200/70 pt-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1 text-xs text-zinc-500">
-                <Building2 className="h-3.5 w-3.5" />
-                主体 Logo
-              </span>
-              {QUICK_BRANDS.map((b) => (
-                <button
-                  key={b.domain}
-                  type="button"
-                  disabled={loadingLogo}
-                  onClick={() => void handlePickBrandLogo(b.name, b.domain)}
-                  className={`rounded-lg px-2.5 py-1 text-xs transition ${
-                    project.cover.brandName === b.name && brandLogoDataUrl
-                      ? "bg-indigo-600 font-medium text-white"
-                      : "border border-zinc-200 bg-white text-zinc-600 hover:border-indigo-300 hover:text-indigo-700"
-                  }`}
-                >
-                  {b.name}
-                </button>
-              ))}
-              <input
-                type="text"
-                value={customDomain}
-                onChange={(e) => setCustomDomain(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && customDomain.trim()) {
-                    e.preventDefault();
-                    void handlePickBrandLogo(
-                      customDomain.trim(),
-                      customDomain.trim()
-                    );
-                  }
-                }}
-                placeholder="输入域名回车（如 tesla.com）"
-                className="w-40 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs text-zinc-800 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none"
-              />
-              {brandLogoDataUrl && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateCover({ brandLogoDataUrl: undefined, brandName: "" })
-                  }
-                  className="text-xs text-zinc-400 hover:text-red-600"
-                >
-                  移除 Logo
-                </button>
-              )}
-            </div>
-
-            {brandLogoDataUrl && (
-              <div className="flex flex-wrap items-center gap-3 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs text-zinc-600">
-                <div className="flex items-center gap-1.5">
-                  <span>Logo 大小</span>
-                  <input
-                    type="range"
-                    min={80}
-                    max={360}
-                    value={logoSize}
-                    onChange={(e) =>
-                      updateCover({ brandLogoSize: Number(e.target.value) })
-                    }
-                    aria-label="Logo 大小"
-                    className="w-24 accent-indigo-600"
-                  />
-                  <span className="w-10 text-[11px] text-zinc-400">
-                    {logoSize}px
-                  </span>
-                </div>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateCover({ brandLogoX: 110, brandLogoY: 200 })
-                    }
-                    className="rounded border border-zinc-200 px-2 py-0.5 text-[11px] hover:bg-zinc-50"
-                  >
-                    放左侧
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateCover({
-                        brandLogoX: Math.round(750 - logoSize / 2),
-                        brandLogoY: Math.round(300 - logoSize / 2),
-                      })
-                    }
-                    className="rounded border border-zinc-200 px-2 py-0.5 text-[11px] hover:bg-zinc-50"
-                  >
-                    居中主角
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateCover({
-                        brandLogoX: Math.round(1380 - logoSize),
-                        brandLogoY: 200,
-                      })
-                    }
-                    className="rounded border border-zinc-200 px-2 py-0.5 text-[11px] hover:bg-zinc-50"
-                  >
-                    放右侧
-                  </button>
-                </div>
-              </div>
-            )}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-xs text-zinc-500">字体</span>
+            {COVER_FONTS.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => updateCover({ font: f.id })}
+                className={`rounded-lg px-2.5 py-1 text-xs transition ${
+                  fontMeta.id === f.id
+                    ? "bg-zinc-900 font-medium text-white"
+                    : "border border-zinc-200 bg-white text-zinc-600 hover:text-zinc-900"
+                }`}
+              >
+                {f.name}
+              </button>
+            ))}
           </div>
         </div>
+      </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs text-zinc-500">
-            封面元素编辑（可单独调字号，不要的文字可直接删掉）
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => updateCover({ hideHandle: !hideHandle })}
-              className={`rounded-lg border px-2.5 py-1 text-xs transition ${
-                hideHandle
-                  ? "border-zinc-200 bg-zinc-100 text-zinc-400 line-through"
-                  : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50"
-              }`}
-            >
-              {hideHandle ? "恢复作者名" : "删除作者名"}
-            </button>
-            <button
-              type="button"
-              disabled={randomizingCopy}
-              onClick={() => void handleAiRandomizeCopy()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-50"
-            >
-              {randomizingCopy ? (
-                <Loader2 className="h-3 w-3 animate-spin" />
-              ) : (
-                <Shuffle className="h-3 w-3" />
-              )}
-              AI 随机换风格与文案
-            </button>
-          </div>
+      {/* Text Elements (Title / Subtitle / Badge) */}
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between text-xs text-zinc-500">
+          <span>文字内容与字号</span>
+          <button
+            type="button"
+            onClick={() => updateCover({ hideHandle: !hideHandle })}
+            className="text-zinc-500 hover:text-zinc-900"
+          >
+            {hideHandle ? "显示作者名" : "隐藏作者名"}
+          </button>
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -1392,7 +1161,7 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
                 onClick={() => updateCover({ hideTitle: !hideTitle })}
                 className="text-zinc-400 hover:text-red-600"
               >
-                {hideTitle ? "恢复" : "删除"}
+                {hideTitle ? "恢复" : "隐藏"}
               </button>
             </div>
             <input
@@ -1401,7 +1170,7 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
               onChange={(e) =>
                 updateCover({ title: e.target.value, hideTitle: false })
               }
-              placeholder="封面主标题（清空即隐藏）"
+              placeholder="封面主标题"
               className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none"
             />
             <div className="flex items-center gap-2 text-[11px] text-zinc-500">
@@ -1417,7 +1186,7 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
                 aria-label="主标题字号"
                 className="flex-1 accent-indigo-600"
               />
-              <span className="w-8 text-right">{titleSize}</span>
+              <span className="w-7 text-right">{titleSize}</span>
             </div>
           </div>
 
@@ -1430,13 +1199,13 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
             }`}
           >
             <div className="flex items-center justify-between text-[11px]">
-              <span className="font-medium text-zinc-700">副标题（小字）</span>
+              <span className="font-medium text-zinc-700">副标题</span>
               <button
                 type="button"
                 onClick={() => updateCover({ hideSubtitle: !hideSubtitle })}
                 className="text-zinc-400 hover:text-red-600"
               >
-                {hideSubtitle ? "恢复" : "删除"}
+                {hideSubtitle ? "恢复" : "隐藏"}
               </button>
             </div>
             <input
@@ -1445,7 +1214,7 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
               onChange={(e) =>
                 updateCover({ subtitle: e.target.value, hideSubtitle: false })
               }
-              placeholder="封面副标题（清空即隐藏）"
+              placeholder="封面副标题"
               className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none"
             />
             <div className="flex items-center gap-2 text-[11px] text-zinc-500">
@@ -1461,7 +1230,7 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
                 aria-label="副标题字号"
                 className="flex-1 accent-indigo-600"
               />
-              <span className="w-8 text-right">{subtitleSize}</span>
+              <span className="w-7 text-right">{subtitleSize}</span>
             </div>
           </div>
 
@@ -1474,13 +1243,13 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
             }`}
           >
             <div className="flex items-center justify-between text-[11px]">
-              <span className="font-medium text-zinc-700">角标文字</span>
+              <span className="font-medium text-zinc-700">角标</span>
               <button
                 type="button"
                 onClick={() => updateCover({ hideBadge: !hideBadge })}
                 className="text-zinc-400 hover:text-red-600"
               >
-                {hideBadge ? "恢复" : "删除"}
+                {hideBadge ? "恢复" : "隐藏"}
               </button>
             </div>
             <input
@@ -1489,7 +1258,7 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
               onChange={(e) =>
                 updateCover({ badge: e.target.value, hideBadge: false })
               }
-              placeholder="角标文字（清空即隐藏）"
+              placeholder="角标文字"
               className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none"
             />
             <div className="flex items-center gap-2 text-[11px] text-zinc-500">
@@ -1505,45 +1274,154 @@ export function StepVisual({ onOpenSettings }: StepVisualProps) {
                 aria-label="角标字号"
                 className="flex-1 accent-indigo-600"
               />
-              <span className="w-8 text-right">{badgeSize}</span>
+              <span className="w-7 text-right">{badgeSize}</span>
             </div>
           </div>
         </div>
-      </section>
+      </div>
 
-      {/* Real screenshot summary */}
-      <section className="space-y-3 border-t border-zinc-100 pt-8">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-medium text-zinc-900">
-            各段落配图审核状态（在 Step 2 可一键让 AI 自动抓原文图）
-          </h2>
-          <span className="text-xs text-zinc-500">截不到只给首评链接</span>
-        </div>
+      {/* Collapsible Optional Extras: Custom Background / AI Image / Brand Logo */}
+      <details
+        open={Boolean(aiBgDataUrl || brandLogoDataUrl)}
+        className="rounded-2xl border border-zinc-200 bg-white px-4 py-3"
+      >
+        <summary className="cursor-pointer select-none text-xs font-medium text-zinc-600 hover:text-zinc-900">
+          进阶：上传底图 / AI 生图 / 品牌 Logo（选填）
+        </summary>
 
-        <div className="divide-y divide-zinc-100 rounded-xl border border-zinc-200 bg-white">
-          {project.sections.map((section, idx) => (
-            <div
-              key={section.id}
-              className="flex items-center justify-between gap-4 px-4 py-3 text-xs"
+        <div className="mt-3 space-y-3 border-t border-zinc-100 pt-3">
+          {/* Background Image / AI Cover Gen */}
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={styleHint}
+              onChange={(e) => setStyleHint(e.target.value)}
+              placeholder="AI 底图风格提示（选填）..."
+              className="min-w-[200px] flex-1 rounded-lg border border-zinc-200 bg-zinc-50/50 px-3 py-1.5 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => void handleAiGenerateCover()}
+              disabled={generatingCover}
+              className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-indigo-500 disabled:opacity-60"
             >
-              <span className="truncate text-zinc-700">
-                0{idx + 1}. {section.heading || "正文段落"}
-              </span>
-              <span
-                className={`shrink-0 ${
-                  section.imageDataUrl
-                    ? "font-medium text-emerald-600"
-                    : "text-zinc-400"
+              {generatingCover ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5" />
+              )}
+              {generatingCover ? "生图中..." : "AI 生底图"}
+            </button>
+
+            <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-700 transition hover:bg-zinc-50">
+              <Upload className="h-3.5 w-3.5" />
+              上传底图
+              <input
+                type="file"
+                accept="image/*"
+                onChange={handleUploadCustomBg}
+                className="hidden"
+              />
+            </label>
+
+            {aiBgDataUrl && (
+              <button
+                type="button"
+                onClick={() => updateCover({ aiBgDataUrl: undefined })}
+                className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs text-zinc-500 hover:text-red-600"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                清底图
+              </button>
+            )}
+
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-zinc-500">
+              <input
+                type="checkbox"
+                checked={hideText}
+                onChange={(e) => updateCover({ hideText: e.target.checked })}
+                className="h-3.5 w-3.5 accent-indigo-600"
+              />
+              <span>纯底图不叠字</span>
+            </label>
+          </div>
+
+          {coverNotice && (
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-indigo-100 bg-indigo-50/40 px-3 py-1.5 text-xs text-zinc-700">
+              <span>{coverNotice}</span>
+              {copiedArtPrompt && (
+                <span className="inline-flex items-center gap-1 text-emerald-600">
+                  <Copy className="h-3 w-3" />
+                  Prompt 已复制
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Brand Logo Picker */}
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-zinc-100 pt-3">
+            <span className="inline-flex items-center gap-1 text-xs text-zinc-500">
+              <Building2 className="h-3.5 w-3.5" />
+              品牌 Logo
+            </span>
+            {QUICK_BRANDS.map((b) => (
+              <button
+                key={b.domain}
+                type="button"
+                disabled={loadingLogo}
+                onClick={() => void handlePickBrandLogo(b.name, b.domain)}
+                className={`rounded-lg px-2 py-1 text-xs transition ${
+                  project.cover.brandName === b.name && brandLogoDataUrl
+                    ? "bg-indigo-600 font-medium text-white"
+                    : "border border-zinc-200 bg-white text-zinc-600 hover:border-indigo-300 hover:text-indigo-700"
                 }`}
               >
-                {section.imageDataUrl
-                  ? "已配好原图 ✓"
-                  : section.imageCaption || "待 AI 自动配图"}
-              </span>
-            </div>
-          ))}
+                {b.name}
+              </button>
+            ))}
+            <input
+              type="text"
+              value={customDomain}
+              onChange={(e) => setCustomDomain(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && customDomain.trim()) {
+                  e.preventDefault();
+                  void handlePickBrandLogo(
+                    customDomain.trim(),
+                    customDomain.trim()
+                  );
+                }
+              }}
+              placeholder="输入域名回车"
+              className="w-32 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-xs text-zinc-800 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none"
+            />
+            {brandLogoDataUrl && (
+              <>
+                <input
+                  type="range"
+                  min={80}
+                  max={360}
+                  value={logoSize}
+                  onChange={(e) =>
+                    updateCover({ brandLogoSize: Number(e.target.value) })
+                  }
+                  aria-label="Logo 大小"
+                  className="w-20 accent-indigo-600"
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateCover({ brandLogoDataUrl: undefined, brandName: "" })
+                  }
+                  className="text-xs text-zinc-400 hover:text-red-600"
+                >
+                  移除
+                </button>
+              </>
+            )}
+          </div>
         </div>
-      </section>
+      </details>
     </div>
   );
 }

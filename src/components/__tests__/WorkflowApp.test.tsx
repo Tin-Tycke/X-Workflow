@@ -81,21 +81,23 @@ describe("WorkflowApp full 7-upgrade experience", () => {
   it("renders Step 3 multi-layout/font 5:2 cover and Step 4 X Articles local asset pack", () => {
     render(<WorkflowApp />);
 
-    // Point 6: Step 3 5:2 cover layouts, fonts, AI image gen, brand logos & randomizer
+    // Point 6: Step 3 streamlined 5:2 cover studio (6 typography layouts + collapsible extras)
     fireEvent.click(screen.getByText("视觉"));
-    expect(screen.getByText("左对齐编辑风")).toBeInTheDocument();
-    expect(screen.getByText("居中大字报")).toBeInTheDocument();
-    expect(screen.getByText("左右分栏")).toBeInTheDocument();
+    expect(screen.getByText("双色大字+五色药丸")).toBeInTheDocument();
+    expect(screen.getByText("纯白极简+描边标签")).toBeInTheDocument();
+    expect(screen.getByText("暗夜双栏大字")).toBeInTheDocument();
+    expect(screen.getByText("白底双色大留白")).toBeInTheDocument();
     expect(screen.getByText("杂志衬线体")).toBeInTheDocument();
-    expect(screen.getByText("主体 Logo")).toBeInTheDocument();
     expect(screen.getByText("重置位置")).toBeInTheDocument();
     expect(screen.getByLabelText("主标题字号")).toBeInTheDocument();
     expect(screen.getByLabelText("副标题字号")).toBeInTheDocument();
     expect(screen.getByLabelText("角标字号")).toBeInTheDocument();
-    expect(screen.getByText("删除作者名")).toBeInTheDocument();
-    expect(screen.getByText("AI 随机换风格与文案")).toBeInTheDocument();
-    expect(screen.getByText("纯 AI 画面（不叠加文字）")).toBeInTheDocument();
-    expect(screen.getByText("下载 5:2 高清封面 PNG")).toBeInTheDocument();
+    expect(screen.getByText("隐藏作者名")).toBeInTheDocument();
+    expect(screen.getByText("换一版")).toBeInTheDocument();
+    expect(screen.getByText("下载 5:2 封面")).toBeInTheDocument();
+    expect(
+      screen.getByText("进阶：上传底图 / AI 生图 / 品牌 Logo（选填）")
+    ).toBeInTheDocument();
 
     // Point 7: Step 4 X Articles pack + 简/繁/EN conversion + pre-flight checks
     fireEvent.click(screen.getByText("导出"));
