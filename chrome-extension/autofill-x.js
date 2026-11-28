@@ -1,4 +1,4 @@
-// Runs on https://x.com/compose/articles* to auto-fill Title, 5:2 Top Cover, Rich-Text H2 Body, and Body Images
+// Runs on https://x.com/compose/articles* to auto-fill Title, 5:2 Top Cover, and Rich-Text H2 Body (reliably once)
 (function () {
   let hasAutoFilledThisSession = false;
 
@@ -27,6 +27,27 @@
     document.body.appendChild(a);
     a.click();
     a.remove();
+  }
+
+  function convertBlobToPng(blob) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      const url = URL.createObjectURL(blob);
+      img.onload = () => {
+        const c = document.createElement("canvas");
+        c.width = img.naturalWidth || 800;
+        c.height = img.naturalHeight || 450;
+        const ctx = c.getContext("2d");
+        if (ctx) ctx.drawImage(img, 0, 0);
+        URL.revokeObjectURL(url);
+        c.toBlob((out) => resolve(out || blob), "image/png");
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        resolve(blob);
+      };
+      img.src = url;
+    });
   }
 
   function findTitleElement() {
@@ -137,55 +158,8 @@
     return true;
   }
 
-  async function insertBodyImage(dataUrl, filename) {
-    const file = dataUrlToFile(dataUrl, filename);
-
-    // 1. Check if a secondary media <input type="file"> already exists
-    let inputs = Array.from(
-      document.querySelectorAll('input[type="file"][accept*="image"]')
-    );
-    if (inputs.length <= 1) {
-      // Try clicking X Articles toolbar "插入" / "Insert" button to reveal media input
-      const insertBtn = Array.from(
-        document.querySelectorAll('button, [role="button"]')
-      ).find((el) => {
-        const t = (el.textContent || el.getAttribute("aria-label") || "").trim();
-        return t === "插入" || t === "Insert" || t.startsWith("插入");
-      });
-      if (insertBtn) {
-        insertBtn.click();
-        await new Promise((r) => setTimeout(r, 250));
-        const mediaItem = Array.from(
-          document.querySelectorAll('[role="menuitem"], button')
-        ).find((el) => {
-          const t = (el.textContent || "").trim();
-          return (
-            t.includes("媒体") ||
-            t.includes("图片") ||
-            t.toLowerCase().includes("media") ||
-            t.toLowerCase().includes("image")
-          );
-        });
-        if (mediaItem) {
-          mediaItem.click();
-          await new Promise((r) => setTimeout(r, 250));
-        }
-        inputs = Array.from(
-          document.querySelectorAll('input[type="file"][accept*="image"]')
-        );
-      }
-    }
-
-    if (inputs.length > 1) {
-      const mediaInput = inputs[inputs.length - 1];
-      const dt = new DataTransfer();
-      dt.items.add(file);
-      mediaInput.files = dt.files;
-      mediaInput.dispatchEvent(new Event("change", { bubbles: true }));
-      return { method: "input", ok: true };
-    }
-
-    // 2. Write the REAL PNG image to the OS clipboard so user can press Cmd+V at cursor in X Articles!
+  // Strictly copies image to OS clipboard without touching X's top cover file input
+  async function copyImageToClipboardOnly(dataUrl, filename) {
     try {
       const blob = dataUrlToBlob(dataUrl);
       const pngBlob =
@@ -193,34 +167,11 @@
       await navigator.clipboard.write([
         new ClipboardItem({ "image/png": pngBlob }),
       ]);
-      const editor = findBodyEditor();
-      if (editor) editor.focus();
       return { method: "clipboard", ok: true };
     } catch {
       downloadDataUrl(dataUrl, filename);
       return { method: "download", ok: true };
     }
-  }
-
-  function convertBlobToPng(blob) {
-    return new Promise((resolve) => {
-      const img = new Image();
-      const url = URL.createObjectURL(blob);
-      img.onload = () => {
-        const c = document.createElement("canvas");
-        c.width = img.naturalWidth || 800;
-        c.height = img.naturalHeight || 450;
-        const ctx = c.getContext("2d");
-        if (ctx) ctx.drawImage(img, 0, 0);
-        URL.revokeObjectURL(url);
-        c.toBlob((out) => resolve(out || blob), "image/png");
-      };
-      img.onerror = () => {
-        URL.revokeObjectURL(url);
-        resolve(blob);
-      };
-      img.src = url;
-    });
   }
 
   function renderFloatingBar(payload, shouldAutoRun) {
@@ -240,7 +191,7 @@
       sectionImages.length > 0
         ? `
       <div style="border-top:1px solid #f4f4f5;padding-top:8px;display:flex;flex-direction:column;gap:6px;">
-        <div style="font-size:11px;color:#52525b;font-weight:600;">正文配图（点复制图片后 在正文光标处按 Cmd+V）</div>
+        <div style="font-size:11px;color:#52525b;font-weight:600;">正文配图（只复制到剪贴板，不碰顶部 5:2 封面）</div>
         <div style="display:flex;flex-direction:column;gap:4px;max-height:150px;overflow:auto;">
           ${sectionImages
             .map(
@@ -249,14 +200,14 @@
               <span style="font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">图 ${
                 i + 1
               } ${img.heading || ""}</span>
-              <button data-insert-img="${i}" style="background:#4f46e5;color:#fff;border:none;border-radius:6px;padding:3px 8px;cursor:pointer;font-size:10px;font-weight:600;">复制插图</button>
+              <button data-copy-img="${i}" style="background:#4f46e5;color:#fff;border:none;border-radius:6px;padding:3px 8px;cursor:pointer;font-size:10px;font-weight:600;">复制图片</button>
               <button data-dl-img="${i}" style="background:#fff;color:#52525b;border:1px solid #e4e4e7;border-radius:6px;padding:3px 6px;cursor:pointer;font-size:10px;">下载</button>
             </div>`
             )
             .join("")}
         </div>
       </div>`
-        : `<div style="font-size:11px;color:#a1a1aa;border-top:1px solid #f4f4f5;padding-top:6px;">本次未携带正文配图（如需配图，请先在 Step 2 点「AI 自动配全篇原图」）</div>`;
+        : "";
 
     bar.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
@@ -274,7 +225,7 @@
         }
       </div>
       ${imagesHtml}
-      <div id="xwf-status" style="font-size:11px;color:#71717a;">切换草稿不会再自动重复上传</div>
+      <div id="xwf-status" style="font-size:11px;color:#71717a;">准备中...</div>
     `;
 
     document.body.appendChild(bar);
@@ -293,6 +244,7 @@
       statusEl.textContent = `标题:${okTitle ? "✓" : "待点"} 正文:${
         okBody ? "✓" : "待点"
       }${payload.coverDataUrl ? ` 5:2封面:${okCover ? "✓" : "点按钮传"}` : ""}`;
+      return okTitle || okBody;
     };
 
     bar.querySelector("#xwf-close").onclick = () => bar.remove();
@@ -325,22 +277,19 @@
       };
     }
 
-    bar.querySelectorAll("[data-insert-img]").forEach((btn) => {
+    bar.querySelectorAll("[data-copy-img]").forEach((btn) => {
       btn.addEventListener("click", async () => {
-        const idx = Number(btn.getAttribute("data-insert-img"));
+        const idx = Number(btn.getAttribute("data-copy-img"));
         const img = sectionImages[idx];
         if (!img?.dataUrl) return;
-        const res = await insertBodyImage(
+        const res = await copyImageToClipboardOnly(
           img.dataUrl,
           `0${idx + 1}-section-image.png`
         );
-        if (res.method === "input") {
-          statusEl.textContent = `已直接上传图 ${idx + 1} 到正文 ✓`;
-        } else if (res.method === "clipboard") {
-          statusEl.textContent = `图 ${idx + 1} 已复制到剪贴板！在正文光标处按 Cmd+V 即可贴图`;
-        } else {
-          statusEl.textContent = `已下载图 ${idx + 1}，请点顶部「插入→媒体」上传`;
-        }
+        statusEl.textContent =
+          res.method === "clipboard"
+            ? `图 ${idx + 1} 已复制到剪贴板！点正文光标处按 Cmd+V（不会碰顶部封面）`
+            : `已下载图 ${idx + 1}，请在正文点「插入→媒体」上传`;
       });
     });
 
@@ -350,23 +299,31 @@
         const img = sectionImages[idx];
         if (!img?.dataUrl) return;
         downloadDataUrl(img.dataUrl, `0${idx + 1}-section-image.png`);
-        statusEl.textContent = `已下载图 ${idx + 1} 到本地`;
+        statusEl.textContent = `已下载图 ${idx + 1} 到「下载」文件夹`;
       });
     });
 
     if (shouldAutoRun) {
-      // Mark consumed IMMEDIATELY before timeout so switching drafts NEVER re-triggers upload/paste
-      chrome.storage.local.set(
-        {
-          xWorkflowPendingArticle: {
-            ...payload,
-            autoFilled: true,
-          },
-        },
-        () => {
-          setTimeout(() => runAll(false), 1200);
+      // Wait up to 6 seconds for X's React editor to finish mounting, then fill strictly ONCE
+      let attempts = 0;
+      const waitTimer = setInterval(() => {
+        attempts += 1;
+        const ready = Boolean(findBodyEditor());
+        if (ready || attempts >= 15) {
+          clearInterval(waitTimer);
+          const filled = runAll(false);
+          if (filled || attempts >= 15) {
+            chrome.storage.local.set({
+              xWorkflowPendingArticle: {
+                ...payload,
+                autoFilled: true,
+              },
+            });
+          }
         }
-      );
+      }, 400);
+    } else {
+      statusEl.textContent = "已就绪（切换草稿不会重复自动填）";
     }
   }
 
@@ -377,8 +334,7 @@
       if (!payload) return;
       if (Date.now() - (payload.pushedAt || 0) > 10 * 60 * 1000) return;
 
-      // Only auto-run if NEVER autoFilled before AND pushed within the last 60 seconds
-      const isFresh = Date.now() - (payload.pushedAt || 0) < 60 * 1000;
+      const isFresh = Date.now() - (payload.pushedAt || 0) < 90 * 1000;
       const shouldAutoRun =
         !payload.autoFilled && isFresh && !hasAutoFilledThisSession;
 
@@ -391,6 +347,5 @@
     });
   }
 
-  // Run once on initial load (no setInterval re-triggering when user clicks between drafts!)
-  setTimeout(initOnce, 900);
+  setTimeout(initOnce, 500);
 })();
