@@ -15,6 +15,7 @@ import {
   Search,
   Sparkles,
 } from "lucide-react";
+import { TutorialModePanel } from "@/components/steps/TutorialModePanel";
 import { AI_PROVIDER_IDS, validateProviderConfig } from "@/lib/providers";
 import {
   QUICK_HOTSPOT_TAGS,
@@ -53,6 +54,7 @@ interface StepTopicProps {
 export function StepTopic({ onOpenSettings }: StepTopicProps) {
   const {
     project,
+    setTrack,
     setTargetAudience,
     setTopicStage,
     setSearchQuery,
@@ -494,10 +496,44 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
     (i) => i.selected
   ).length;
 
+  const activeTrack = project.track ?? "news";
+
   return (
     <div className="space-y-8">
-      {/* Breadcrumb trail */}
-      {stage !== "search" && (
+      {/* Dual-Track Switcher: News Hotspots vs Hands-On Technical / Freebie Tutorials */}
+      <div className="flex justify-center">
+        <div className="inline-flex rounded-full border border-zinc-200 bg-zinc-100/80 p-1">
+          <button
+            type="button"
+            onClick={() => setTrack("news")}
+            className={`rounded-full px-4 py-1.5 text-xs font-medium transition ${
+              activeTrack === "news"
+                ? "bg-white text-zinc-900 shadow-xs"
+                : "text-zinc-500 hover:text-zinc-900"
+            }`}
+          >
+            热点资讯流
+          </button>
+          <button
+            type="button"
+            onClick={() => setTrack("tutorial")}
+            className={`rounded-full px-4 py-1.5 text-xs font-medium transition ${
+              activeTrack === "tutorial"
+                ? "bg-white text-indigo-700 shadow-xs"
+                : "text-zinc-500 hover:text-zinc-900"
+            }`}
+          >
+            实操教程流（Agent / 白嫖）
+          </button>
+        </div>
+      </div>
+
+      {activeTrack === "tutorial" ? (
+        <TutorialModePanel onOpenSettings={onOpenSettings} />
+      ) : (
+        <>
+          {/* Breadcrumb trail */}
+          {stage !== "search" && (
         <div className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-500">
           <button
             type="button"
@@ -1288,6 +1324,8 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
             )}
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

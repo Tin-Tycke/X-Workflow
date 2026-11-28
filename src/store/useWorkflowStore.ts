@@ -26,7 +26,9 @@ import type {
   HotTopic,
   IntelItem,
   TopicStage,
+  TutorialStepItem,
   WorkflowStep,
+  WorkflowTrack,
 } from "@/types/workflow";
 
 export interface UndoEntry {
@@ -40,6 +42,24 @@ export interface WorkflowState {
   drafts: ArticleProject[];
   undoStack: UndoEntry[];
   setStep: (step: WorkflowStep) => void;
+  setTrack: (track: WorkflowTrack) => void;
+  updateTutorialMeta: (patch: {
+    topicKeyword?: string;
+    tutorialNotes?: string;
+    tutorialSourceLinks?: string;
+  }) => void;
+  addTutorialSteps: (steps: TutorialStepItem[]) => void;
+  updateTutorialStep: (id: string, patch: Partial<TutorialStepItem>) => void;
+  removeTutorialStep: (id: string) => void;
+  moveTutorialStep: (id: string, direction: "up" | "down") => void;
+  replaceTutorialStepsWithMerged: (
+    idsToReplace: string[],
+    mergedStep: TutorialStepItem
+  ) => void;
+  applyTutorialDraft: (
+    payload: GeneratedDraftPayload,
+    stepImages: Array<{ dataUrl: string; caption: string }>
+  ) => void;
   setTargetAudience: (audience: TargetAudience) => void;
   convertProjectScript: (target: "zh-CN" | "zh-TW") => void;
   setTopicStage: (stage: TopicStage) => void;
@@ -106,6 +126,12 @@ function cloneProject(project: ArticleProject): ArticleProject {
       : [],
     titleCandidates: [...project.titleCandidates],
     sections: project.sections.map((s) => ({ ...s })),
+    tutorialSteps: project.tutorialSteps
+      ? project.tutorialSteps.map((st) => ({
+          ...st,
+          boxes: st.boxes.map((b) => ({ ...b })),
+        }))
+      : [],
     firstReplyLinks: [...(project.firstReplyLinks ?? [])],
     cover: { ...project.cover },
   };
@@ -178,6 +204,146 @@ export const useWorkflowStore = create<WorkflowState>()(
       undoStack: [],
 
       setStep: (currentStep) => set({ currentStep }),
+
+      setTrack: (track) =>
+        set((state) => ({
+          project: {
+            ...state.project,
+            track,
+            mode: track === "tutorial" ? "tool-review" : state.project.mode,
+            updatedAt: nowIso(),
+          },
+        })),
+
+      updateTutorialMeta: (patch) =>
+        set((state) => ({
+          project: {
+            ...state.project,
+            ...patch,
+            updatedAt: nowIso(),
+          },
+        })),
+
+      addTutorialSteps: (newSteps) =>
+        set((state) => ({
+          project: {
+            ...state.project,
+            tutorialSteps: [...(state.project.tutorialSteps ?? []), ...newSteps],
+            updatedAt: nowIso(),
+          },
+        })),
+
+      updateTutorialStep: (id, patch) =>
+        set((state) => ({
+          project: {
+            ...state.project,
+            tutorialSteps: (state.project.tutorialSteps ?? []).map((st) =>
+              st.id === id ? { ...st, ...patch } : st
+            ),
+            updatedAt: nowIso(),
+          },
+        })),
+
+      removeTutorialStep: (id) =>
+        set((state) => ({
+          project: {
+            ...state.project,
+            tutorialSteps: (state.project.tutorialSteps ?? []).filter(
+              (st) => st.id !== id
+            ),
+            updatedAt: nowIso(),
+          },
+        })),
+
+      moveTutorialStep: (id, direction) =>
+        set((state) => {
+          const list = [...(state.project.tutorialSteps ?? [])];
+          const idx = list.findIndex((st) => st.id === id);
+          if (idx === -1) return state;
+          const targetIdx = direction === "up" ? idx - 1 : idx + 1;
+          if (targetIdx < 0 || targetIdx >= list.length) return state;
+          const [moved] = list.splice(idx, 1);
+          list.splice(targetIdx, 0, moved);
+          return {
+            project: {
+              ...state.project,
+              tutorialSteps: list,
+              updatedAt: nowIso(),
+            },
+          };
+        }),
+
+      replaceTutorialStepsWithMerged: (idsToReplace, mergedStep) =>
+        set((state) => {
+          const idSet = new Set(idsToReplace);
+          const list = state.project.tutorialSteps ?? [];
+          const firstIdx = list.findIndex((st) => idSet.has(st.id));
+          if (firstIdx === -1) {
+            return {
+              project: {
+                ...state.project,
+                tutorialSteps: [...list, mergedStep],
+                updatedAt: nowIso(),
+              },
+            };
+          }
+          const next: TutorialStepItem[] = [];
+          for (let i = 0; i < list.length; i++) {
+            if (i === firstIdx) next.push(mergedStep);
+            if (!idSet.has(list[i].id)) next.push(list[i]);
+          }
+          return {
+            project: {
+              ...state.project,
+              tutorialSteps: next,
+              updatedAt: nowIso(),
+            },
+          };
+        }),
+
+      applyTutorialDraft: (payload, stepImages) =>
+        set((state) => {
+          const rawLinks = (state.project.tutorialSourceLinks ?? "")
+            .split(/[\s,，\n]+/)
+            .filter((s) => /^https?:\/\//i.test(s));
+          const mergedLinks = selectKeySourceLinks(
+            [...(payload.firstReplyLinks ?? []), ...rawLinks],
+            state.project.topicKeyword || payload.activeTitle,
+            rawLinks[0],
+            3
+          );
+          return {
+            currentStep: 2,
+            undoStack: pushUndo(state.undoStack, "生成实操教程前", state.project),
+            project: {
+              ...state.project,
+              track: "tutorial",
+              mode: "tool-review",
+              titleCandidates: payload.titleCandidates,
+              activeTitle: payload.activeTitle,
+              intro: payload.intro,
+              sections: payload.sections.map((s, idx) => ({
+                id: `sec-tut-${idx + 1}-${Date.now()}`,
+                heading: s.heading,
+                content: s.content,
+                imageDataUrl: stepImages[idx]?.dataUrl,
+                imageCaption: stepImages[idx]?.caption || s.imageCaption,
+              })),
+              cta: payload.cta,
+              firstReplyLinks: mergedLinks,
+              cover: {
+                ...state.project.cover,
+                layout: "outline-pills",
+                theme: "pure-white",
+                title: payload.coverTitle || payload.activeTitle,
+                subtitle:
+                  payload.coverSubtitle || state.project.cover.subtitle,
+                pills: "前置准备 实操步骤 避坑指南",
+              },
+              updatedAt: nowIso(),
+            },
+          };
+        }),
 
       setTargetAudience: (targetAudience) =>
         set((state) => ({

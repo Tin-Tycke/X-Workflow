@@ -2,28 +2,28 @@
 
 import { useEffect, useRef, useState } from "react";
 import { EyeOff, RotateCcw, Square, Trash2, Upload, X } from "lucide-react";
+import type { ScreenshotBox } from "@/types/workflow";
 
-interface BoxAnnotation {
-  id: string;
-  tool: "redact" | "redbox";
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
+type BoxAnnotation = ScreenshotBox;
 
 interface ScreenshotEditorModalProps {
   open: boolean;
   sectionTitle: string;
   initialImageUrl?: string;
+  initialBoxes?: ScreenshotBox[];
   onClose: () => void;
-  onSave: (dataUrl: string, redBoxCount: number) => void;
+  onSave: (
+    dataUrl: string,
+    redBoxCount: number,
+    boxes?: ScreenshotBox[]
+  ) => void;
 }
 
 export function ScreenshotEditorModal({
   open,
   sectionTitle,
   initialImageUrl,
+  initialBoxes,
   onClose,
   onSave,
 }: ScreenshotEditorModalProps) {
@@ -34,15 +34,15 @@ export function ScreenshotEditorModal({
     initialImageUrl ?? null
   );
   const [tool, setTool] = useState<"redact" | "redbox">("redact");
-  const [boxes, setBoxes] = useState<BoxAnnotation[]>([]);
+  const [boxes, setBoxes] = useState<BoxAnnotation[]>(initialBoxes ?? []);
   const [draftBox, setDraftBox] = useState<BoxAnnotation | null>(null);
   const [drawing, setDrawing] = useState(false);
 
   useEffect(() => {
     setImageSrc(initialImageUrl ?? null);
-    setBoxes([]);
+    setBoxes(initialBoxes ? initialBoxes.map((b) => ({ ...b })) : []);
     setDraftBox(null);
-  }, [initialImageUrl, open]);
+  }, [initialImageUrl, initialBoxes, open]);
 
   const redraw = (
     img: HTMLImageElement | null,
@@ -181,7 +181,7 @@ export function ScreenshotEditorModal({
     if (!canvas || !imageSrc) return;
     const dataUrl = canvas.toDataURL("image/png");
     const redCount = boxes.filter((b) => b.tool === "redbox").length;
-    onSave(dataUrl, redCount);
+    onSave(dataUrl, redCount, boxes);
     onClose();
   };
 

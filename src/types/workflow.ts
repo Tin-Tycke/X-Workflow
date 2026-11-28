@@ -6,6 +6,27 @@ export type ContentMode =
 
 export type WorkflowStep = 1 | 2 | 3 | 4;
 
+export type WorkflowTrack = "news" | "tutorial";
+
+export interface ScreenshotBox {
+  id: string;
+  tool: "redact" | "redbox";
+  /** Pixel coordinates relative to natural image dimensions */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface TutorialStepItem {
+  id: string;
+  rawDataUrl: string;
+  annotatedDataUrl?: string;
+  note: string;
+  boxes: ScreenshotBox[];
+  isMergedStrip?: boolean;
+}
+
 export type TopicStage = "search" | "angle" | "format" | "research";
 
 export type TrendChannel =
@@ -177,9 +198,13 @@ export interface CoverConfig {
 
 export interface ArticleProject {
   id: string;
+  track?: WorkflowTrack;
   mode: ContentMode;
   targetAudience: "zh-CN" | "zh-TW" | "en";
   topicStage: TopicStage;
+  tutorialNotes?: string;
+  tutorialSourceLinks?: string;
+  tutorialSteps?: TutorialStepItem[];
   searchQuery: string;
   hotTopics: HotTopic[];
   selectedHotTopic: HotTopic | null;
