@@ -1,5 +1,7 @@
-// Runs on https://x.com/compose/articles* to auto-fill Title, 5:2 Cover, and Rich-Text H2 Body
+// Runs on https://x.com/compose/articles* to auto-fill Title, 5:2 Cover, and Rich-Text H2 Body (strictly once per push)
 (function () {
+  let hasAutoFilledThisPage = false;
+
   function dataUrlToFile(dataUrl, filename) {
     const arr = dataUrl.split(",");
     const mimeMatch = arr[0].match(/:(.*?);/);
@@ -80,9 +82,20 @@
     return true;
   }
 
-  function pasteRichBody(html, plain) {
+  function pasteRichBody(html, plain, forceManual) {
     const editor = findBodyEditor();
     if (!editor) return false;
+
+    // Prevent duplicate paste when editor already contains this article's opening text
+    const fingerprint = (plain || "").trim().slice(0, 28);
+    if (
+      !forceManual &&
+      fingerprint.length >= 10 &&
+      (editor.textContent || "").includes(fingerprint)
+    ) {
+      return true;
+    }
+
     editor.focus();
     const dt = new DataTransfer();
     if (html) dt.setData("text/html", html);
@@ -111,7 +124,7 @@
     return true;
   }
 
-  function renderFloatingBar(payload) {
+  function renderFloatingBar(payload, shouldAutoRun) {
     const existing = document.getElementById("x-workflow-autofill-bar");
     if (existing) existing.remove();
 
@@ -135,15 +148,19 @@
             : ""
         }
       </div>
-      <div id="xwf-status" style="font-size:11px;color:#71717a;">已就绪，点击按钮可随时重填</div>
+      <div id="xwf-status" style="font-size:11px;color:#71717a;">已就绪（仅自动填一次，不会重复粘贴）</div>
     `;
 
     document.body.appendChild(bar);
     const statusEl = bar.querySelector("#xwf-status");
 
-    const runAll = () => {
+    const runAll = (forceManual) => {
       const okTitle = fillTitle(payload.title);
-      const okBody = pasteRichBody(payload.bodyHtml, payload.bodyPlain);
+      const okBody = pasteRichBody(
+        payload.bodyHtml,
+        payload.bodyPlain,
+        forceManual
+      );
       const okCover = payload.coverDataUrl
         ? uploadCoverImage(payload.coverDataUrl)
         : false;
@@ -153,14 +170,18 @@
     };
 
     bar.querySelector("#xwf-close").onclick = () => bar.remove();
-    bar.querySelector("#xwf-all").onclick = runAll;
+    bar.querySelector("#xwf-all").onclick = () => runAll(true);
     bar.querySelector("#xwf-title").onclick = () => {
       statusEl.textContent = fillTitle(payload.title)
         ? "已填入主标题 ✓"
         : "请先点一下「添加标题」再试";
     };
     bar.querySelector("#xwf-body").onclick = () => {
-      statusEl.textContent = pasteRichBody(payload.bodyHtml, payload.bodyPlain)
+      statusEl.textContent = pasteRichBody(
+        payload.bodyHtml,
+        payload.bodyPlain,
+        true
+      )
         ? "已粘贴带 H2 小标题的富文本正文 ✓"
         : "请先点一下「开始撰写」再试";
     };
@@ -173,8 +194,18 @@
       };
     }
 
-    // Attempt automatic fill once after editor settles
-    setTimeout(runAll, 1200);
+    if (shouldAutoRun) {
+      setTimeout(() => {
+        runAll(false);
+        // Mark consumed immediately in chrome.storage.local so route changes NEVER re-trigger auto-fill
+        chrome.storage.local.set({
+          xWorkflowPendingArticle: {
+            ...payload,
+            autoFilled: true,
+          },
+        });
+      }, 1200);
+    }
   }
 
   function checkAndRun() {
@@ -182,13 +213,18 @@
     chrome.storage.local.get("xWorkflowPendingArticle", (res) => {
       const payload = res.xWorkflowPendingArticle;
       if (!payload) return;
-      // Only auto-run payloads pushed within the last 10 minutes
       if (Date.now() - (payload.pushedAt || 0) > 10 * 60 * 1000) return;
-      renderFloatingBar(payload);
+
+      const shouldAutoRun = !payload.autoFilled && !hasAutoFilledThisPage;
+      if (shouldAutoRun) {
+        hasAutoFilledThisPage = true;
+      }
+      if (!document.getElementById("x-workflow-autofill-bar")) {
+        renderFloatingBar(payload, shouldAutoRun);
+      }
     });
   }
 
-  // Watch SPA route transitions on x.com
   let lastPath = "";
   setInterval(() => {
     if (location.pathname !== lastPath) {
