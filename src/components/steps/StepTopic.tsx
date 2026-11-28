@@ -62,6 +62,7 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
     pickHotTopic,
     pickAngle,
     pickFormat,
+    updateBrief,
     setIntelItems,
     toggleIntelItem,
     addManualIntel,
@@ -79,7 +80,9 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
   const [searching, setSearching] = useState(false);
   const [summarizing, setSummarizing] = useState(false);
   const [ideating, setIdeating] = useState(false);
+  const [tailoringFormats, setTailoringFormats] = useState(false);
   const [customAngle, setCustomAngle] = useState("");
+  const [customFormat, setCustomFormat] = useState("");
   const [collecting, setCollecting] = useState(false);
   const [grokSearching, setGrokSearching] = useState(false);
   const [grokNotice, setGrokNotice] = useState<string | null>(null);
@@ -226,6 +229,90 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
       }
     } finally {
       setIdeating(false);
+    }
+  };
+
+  const handlePickAngleAndTailorFormats = (angle: string) => {
+    pickAngle(angle);
+    if (isApiReady) {
+      void triggerAiTailorFormats(angle, false);
+    }
+  };
+
+  const handleSelectFormatWithSpec = (
+    mode: "rewrite" | "tool-review" | "industry-news" | "agent-review",
+    formatNote?: string
+  ) => {
+    if (formatNote?.trim()) {
+      const baseAngle = project.selectedAngle?.trim() || project.angleInput?.trim() || "";
+      const combined = baseAngle
+        ? `${baseAngle}｜形态要求：${formatNote.trim()}`
+        : `形态要求：${formatNote.trim()}`;
+      updateBrief({ angleInput: combined });
+    }
+    pickFormat(mode);
+  };
+
+  const triggerAiTailorFormats = async (
+    angleOverride?: string,
+    autoPickBest = false
+  ) => {
+    if (!isApiReady) {
+      if (autoPickBest) {
+        const best = formatSuggestions[0];
+        handleSelectFormatWithSpec(
+          best?.mode ?? "industry-news",
+          best ? `${best.title}（${best.description}）` : undefined
+        );
+      } else {
+        onOpenSettings();
+      }
+      return;
+    }
+
+    setTailoringFormats(true);
+    try {
+      const res = await fetch("/api/ai/ideate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          task: "tailor-formats",
+          provider: {
+            id: currentProvider.id,
+            protocol: currentProvider.protocol,
+            apiKey: currentProvider.apiKey,
+            baseUrl: currentProvider.baseUrl,
+            model: currentProvider.model,
+          },
+          topic: project.selectedHotTopic?.title || project.topicKeyword,
+          zhSummary: project.selectedHotTopic?.zhSummary,
+          selectedAngle: angleOverride ?? project.selectedAngle,
+          voiceRules: author.voiceRules,
+        }),
+      });
+      const data = (await res.json()) as {
+        formats?: FormatSuggestion[];
+      };
+      if (res.ok && data.formats && data.formats.length > 0) {
+        setAngleAndFormatSuggestions(project.angleOptions ?? [], data.formats);
+        if (autoPickBest) {
+          const best = data.formats[0];
+          handleSelectFormatWithSpec(
+            best.mode,
+            `${best.title}（${best.description}）`
+          );
+        }
+      } else if (autoPickBest) {
+        const best = formatSuggestions[0];
+        handleSelectFormatWithSpec(best?.mode ?? "industry-news");
+      }
+    } catch {
+      if (autoPickBest) {
+        const best = formatSuggestions[0];
+        handleSelectFormatWithSpec(best?.mode ?? "industry-news");
+      }
+    } finally {
+      setTailoringFormats(false);
     }
   };
 
@@ -731,7 +818,7 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
 
               <button
                 type="button"
-                onClick={() => pickAngle("")}
+                onClick={() => handlePickAngleAndTailorFormats("")}
                 className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100"
               >
                 不写方向 交给 AI
@@ -745,7 +832,7 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
               <button
                 key={opt.id}
                 type="button"
-                onClick={() => pickAngle(opt.title)}
+                onClick={() => handlePickAngleAndTailorFormats(opt.title)}
                 className="group rounded-xl border border-zinc-200 bg-white p-4 text-left transition hover:border-indigo-300 hover:bg-indigo-50/30"
               >
                 <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -768,7 +855,7 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
             onSubmit={(e) => {
               e.preventDefault();
               if (customAngle.trim()) {
-                pickAngle(customAngle.trim());
+                handlePickAngleAndTailorFormats(customAngle.trim());
                 setCustomAngle("");
               }
             }}
@@ -795,27 +882,74 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
       {/* STAGE 1C: AI-Tailored Content Formats */}
       {stage === "format" && (
         <div className="space-y-6">
-          <div className="space-y-1">
-            <h2 className="text-lg font-semibold text-zinc-900">
-              打算做成什么内容形态？
-            </h2>
-            <p className="text-xs text-zinc-500">
-              已针对当前主题推荐具体形态 选定后进入多模型全面搜集
-            </p>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
+              <h2 className="text-lg font-semibold text-zinc-900">
+                打算做成什么内容形态？
+              </h2>
+              <p className="text-xs text-zinc-500">
+                主题：{project.selectedHotTopic?.title || project.topicKeyword}
+                {project.selectedAngle
+                  ? ` ｜ 已选方向：${project.selectedAngle}`
+                  : " ｜ 方向：交给 AI 自动定夺"}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={tailoringFormats}
+                onClick={() => void triggerAiTailorFormats(undefined, false)}
+                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-50"
+              >
+                {tailoringFormats ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5" />
+                )}
+                {tailoringFormats ? "AI 定制中..." : "AI 结合方向定制形态"}
+              </button>
+
+              <button
+                type="button"
+                disabled={tailoringFormats}
+                onClick={() => void triggerAiTailorFormats(undefined, true)}
+                className="inline-flex items-center gap-1 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-zinc-800 disabled:opacity-50"
+              >
+                AI 自动选最佳形态
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {formatSuggestions.map((fmt) => (
+            {formatSuggestions.map((fmt, idx) => (
               <button
                 key={fmt.id}
                 type="button"
-                onClick={() => pickFormat(fmt.mode)}
-                className="group rounded-xl border border-zinc-200 bg-white p-4 text-left transition hover:border-indigo-300 hover:bg-indigo-50/30"
+                onClick={() =>
+                  handleSelectFormatWithSpec(
+                    fmt.mode,
+                    `${fmt.title}（${fmt.description}）`
+                  )
+                }
+                className={`group rounded-xl border p-4 text-left transition hover:border-indigo-300 hover:bg-indigo-50/30 ${
+                  idx === 0
+                    ? "border-indigo-200 bg-indigo-50/20"
+                    : "border-zinc-200 bg-white"
+                }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-semibold text-zinc-900">
-                    {fmt.title}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-semibold text-zinc-900">
+                      {fmt.title}
+                    </span>
+                    {idx === 0 && (
+                      <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-medium text-white">
+                        AI 主推
+                      </span>
+                    )}
+                  </div>
                   <ArrowRight className="h-3.5 w-3.5 text-zinc-400 transition group-hover:translate-x-0.5 group-hover:text-indigo-600" />
                 </div>
                 <p className="mt-1.5 text-xs leading-relaxed text-zinc-500">
@@ -824,6 +958,32 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
               </button>
             ))}
           </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (customFormat.trim()) {
+                handleSelectFormatWithSpec("industry-news", customFormat.trim());
+                setCustomFormat("");
+              }
+            }}
+            className="flex gap-2 pt-1"
+          >
+            <input
+              type="text"
+              value={customFormat}
+              onChange={(e) => setCustomFormat(e.target.value)}
+              placeholder="或者自定义形态与结构（如：先对比数据再算成本账，做成深度测评长文）..."
+              className="flex-1 rounded-xl border border-zinc-200 bg-zinc-50/60 px-3.5 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={!customFormat.trim()}
+              className="rounded-xl bg-zinc-900 px-4 py-2 text-xs font-medium text-white transition hover:bg-zinc-800 disabled:opacity-40"
+            >
+              确定形态
+            </button>
+          </form>
         </div>
       )}
 

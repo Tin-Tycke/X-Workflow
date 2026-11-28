@@ -33,9 +33,17 @@ describe("WorkflowApp full 7-upgrade experience", () => {
     expect(screen.getByText("测评 对比 教程")).toBeInTheDocument();
     expect(screen.getByText("结合生活 个人影响")).toBeInTheDocument();
 
-    // Skip angle -> Format suggestions
+    // Skip angle -> Format suggestions with AI tailor, auto-pick, and custom format input
     fireEvent.click(screen.getByText("不写方向 交给 AI"));
     expect(screen.getByText("热点深度长文（高流量主推）")).toBeInTheDocument();
+    expect(screen.getByText("AI 结合方向定制形态")).toBeInTheDocument();
+    expect(screen.getByText("AI 自动选最佳形态")).toBeInTheDocument();
+    expect(screen.getByText("AI 主推")).toBeInTheDocument();
+    expect(
+      screen.getByPlaceholderText(
+        "或者自定义形态与结构（如：先对比数据再算成本账，做成深度测评长文）..."
+      )
+    ).toBeInTheDocument();
 
     // Pick format -> Point 4: Multi-model research & collapsible intel
     fireEvent.click(screen.getByText("热点深度长文（高流量主推）"));

@@ -5,6 +5,7 @@ import type { ProviderConfig } from "@/types/workflow";
 interface IdeateRequest {
   task:
     | "angles-and-formats"
+    | "tailor-formats"
     | "summarize-topics"
     | "section-assist"
     | "localize-article"
@@ -14,9 +15,10 @@ interface IdeateRequest {
     "id" | "protocol" | "apiKey" | "baseUrl" | "model"
   >;
   voiceRules?: string;
-  // For angles-and-formats
+  // For angles-and-formats & tailor-formats
   topic?: string;
   zhSummary?: string;
+  selectedAngle?: string;
   // For summarize-topics
   topics?: Array<{ id: string; title: string; source: string }>;
   // For section-assist
@@ -174,6 +176,63 @@ export async function POST(request: Request) {
         formats: (parsed.formats ?? []).map((f, i) => ({
           ...f,
           id: f.id || `ai-fmt-${i}`,
+          title: sanitizeVoiceText(f.title),
+          description: sanitizeVoiceText(f.description),
+        })),
+      });
+    }
+
+    if (body.task === "tailor-formats") {
+      const prompt = [
+        `用户已经选定了主题和切入方向，请严格结合这两者，量身定制 4 个最适合 X 平台出爆款的内容形态方案，并把你最推荐的第 1 名排在数组最前面（禁用间隔号「·」和 AI 腔）：`,
+        `主题：${body.topic || ""}`,
+        body.zhSummary ? `中文大意：${body.zhSummary}` : "",
+        body.selectedAngle
+          ? `用户选定的切入方向：${body.selectedAngle}`
+          : "切入方向：由你自动判断最犀利的角度",
+        "",
+        `mode 只能从 "industry-news" | "tool-review" | "agent-review" | "rewrite" 中选。`,
+        `严格只返回 JSON：`,
+        `{`,
+        `  "formats": [`,
+        `    { "id": "fmt-1", "mode": "industry-news", "title": "具体定制形态名称", "description": "结合当前主题与方向，说清文章怎么展开、为什么最容易爆" }`,
+        `  ]`,
+        `}`,
+      ]
+        .filter(Boolean)
+        .join("\n");
+
+      const raw = await callModel(
+        body.provider,
+        "你是顶级 X 长文主编，擅长为具体选题与切入方向定制最匹配的文章形态与结构，禁用间隔号，只返回合法 JSON。",
+        prompt
+      );
+      const parsed = extractJson(raw) as {
+        formats?: Array<{
+          id?: string;
+          mode: "rewrite" | "tool-review" | "industry-news" | "agent-review";
+          title: string;
+          description: string;
+        }>;
+      } | null;
+
+      if (!parsed?.formats || parsed.formats.length === 0) {
+        return NextResponse.json(
+          { error: "AI 定制形态失败 请重试" },
+          { status: 502 }
+        );
+      }
+
+      return NextResponse.json({
+        formats: parsed.formats.slice(0, 4).map((f, i) => ({
+          id: f.id || `ai-fmt-${i + 1}`,
+          mode:
+            f.mode === "rewrite" ||
+            f.mode === "tool-review" ||
+            f.mode === "agent-review" ||
+            f.mode === "industry-news"
+              ? f.mode
+              : "industry-news",
           title: sanitizeVoiceText(f.title),
           description: sanitizeVoiceText(f.description),
         })),
