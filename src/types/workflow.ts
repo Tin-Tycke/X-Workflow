@@ -146,6 +146,9 @@ export interface CoverConfig {
   aiBgDataUrl?: string;
   brandName?: string;
   brandLogoDataUrl?: string;
+  brandLogoX?: number;
+  brandLogoY?: number;
+  brandLogoSize?: number;
   hideText?: boolean;
   dataUrl?: string;
 }

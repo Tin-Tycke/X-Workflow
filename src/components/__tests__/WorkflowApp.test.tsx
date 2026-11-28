@@ -88,7 +88,7 @@ describe("WorkflowApp full 7-upgrade experience", () => {
     expect(screen.getByText("左右分栏")).toBeInTheDocument();
     expect(screen.getByText("杂志衬线体")).toBeInTheDocument();
     expect(screen.getByText("主体 Logo")).toBeInTheDocument();
-    expect(screen.getByText("随机换风格与文案")).toBeInTheDocument();
+    expect(screen.getByText("AI 随机换风格与文案")).toBeInTheDocument();
     expect(screen.getByText("纯 AI 画面（不叠加文字）")).toBeInTheDocument();
     expect(screen.getByText("下载 5:2 高清封面 PNG")).toBeInTheDocument();
 

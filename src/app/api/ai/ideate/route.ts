@@ -7,7 +7,8 @@ interface IdeateRequest {
     | "angles-and-formats"
     | "summarize-topics"
     | "section-assist"
-    | "localize-article";
+    | "localize-article"
+    | "cover-copy";
   provider: Pick<
     ProviderConfig,
     "id" | "protocol" | "apiKey" | "baseUrl" | "model"
@@ -299,6 +300,42 @@ export async function POST(request: Request) {
               : undefined,
           })),
           cta: sanitizeVoiceText(parsed.cta || ""),
+        },
+      });
+    }
+
+    if (body.task === "cover-copy") {
+      const prompt = [
+        `请根据以下文章主题，生成一套全新的 5:2 封面短文案（不要重复旧文案，要短狠准有冲击力，禁用间隔号「·」）：`,
+        `文章标题：${body.articleTitle || body.topic || "AI 行业深度判断"}`,
+        body.sectionContent ? `核心内容：${body.sectionContent.slice(0, 400)}` : "",
+        "",
+        `严格只返回 JSON：{"title":"8到16字中文冲击大标题","subtitle":"12到24字中文副标题","badge":"2到8字角标"}`,
+      ].join("\n");
+
+      const raw = await callModel(
+        body.provider,
+        `你是爆款封面标题文案专家。禁用间隔号和 AI 腔，只返回合法 JSON。`,
+        prompt
+      );
+      const parsed = extractJson(raw) as {
+        title?: string;
+        subtitle?: string;
+        badge?: string;
+      } | null;
+
+      if (!parsed?.title) {
+        return NextResponse.json(
+          { error: "封面文案生成失败 请重试" },
+          { status: 502 }
+        );
+      }
+
+      return NextResponse.json({
+        coverCopy: {
+          title: sanitizeVoiceText(parsed.title),
+          subtitle: sanitizeVoiceText(parsed.subtitle || ""),
+          badge: sanitizeVoiceText(parsed.badge || "DEEP DIVE"),
         },
       });
     }
