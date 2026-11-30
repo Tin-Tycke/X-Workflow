@@ -6,9 +6,13 @@ import {
   buildDefaultFormatSuggestions,
   buildDraftPrompt,
   buildIntelPrompt,
+  buildQueryTopic,
   compileIntelToReference,
   getDefaultHotTopics,
+  isResearchSnippetRelevant,
+  mergeTrendResults,
   parseDraftFromAIResponse,
+  parseIntelFromAIResponse,
   parseRssItems,
 } from "@/lib/research";
 import { createSampleProject } from "@/lib/templates";
@@ -138,5 +142,146 @@ describe("research, ranked Chinese summaries, and 4-type angle helpers", () => {
     expect(draft.intro.length).toBeGreaterThan(20);
     expect(draft.sections.every((s) => s.content.trim().length > 10)).toBe(true);
     expect(draft.firstReplyLinks).toContain("https://example.com/1");
+  });
+
+  it("keeps a typed topic ahead of unrelated live headlines", () => {
+    const query = "Grok 4.5 对创作者写作流程的影响";
+    const live = Array.from({ length: 20 }, (_, idx) => ({
+      id: `live-${idx}`,
+      title: `GPT-6 protein design headline ${idx}`,
+      zhSummary: "无关的蛋白质设计新闻",
+      summary: "unrelated",
+      recommendScore: 93 - idx,
+      tag: query,
+      source: "The Verge",
+      channel: "english" as const,
+    }));
+    const merged = mergeTrendResults({
+      query,
+      live,
+      fallback: getDefaultHotTopics(query),
+      channel: "all",
+    });
+    expect(merged[0].title).toBe(query);
+    expect(merged[0].source).toBe("你的选题");
+    expect(merged.some((topic) => topic.title.includes("protein design"))).toBe(
+      false
+    );
+    expect(buildQueryTopic(query).title).toBe(query);
+  });
+
+  it("clips English angle labels on a word boundary", () => {
+    const angles = buildAngleOptions(
+      "GPT-6 models demonstrate intrinsic protein-design capabilities"
+    );
+    expect(angles[0].title).toContain("「GPT-6 models demonstrate…」");
+    expect(angles[0].title).not.toContain("intrinsic");
+  });
+
+  it("parses labeled web-AI articles into title, sections, ending, and cover", () => {
+    const raw = `标题：Grok 4.5 把写长文的步骤压到一次对话里
+备选标题：
+- 创作者不该再自己排结构了
+- 模型更强之后 稿子质量反而更难控
+引言：模型变强之后，卡住创作者的不是没词，是没有判断。
+## 写作流程被压成一次对话
+以前要先搜素材再列大纲再填段落。
+## 质量没有跟着变好
+更长的段落不等于更有用。
+结尾：模型能把结构写满，写不满判断。
+封面标题：写作流程被压扁
+封面副标题：判断还是得自己下
+参考链接：
+https://example.com/grok`;
+    const parsed = parseDraftFromAIResponse(raw);
+    expect(parsed?.activeTitle).toBe("Grok 4.5 把写长文的步骤压到一次对话里");
+    expect(parsed?.intro).toBe("模型变强之后，卡住创作者的不是没词，是没有判断。");
+    expect(parsed?.sections.map((section) => section.heading)).toEqual([
+      "写作流程被压成一次对话",
+      "质量没有跟着变好",
+    ]);
+    expect(parsed?.sections[1].content).toBe("更长的段落不等于更有用。");
+    expect(parsed?.cta).toBe("模型能把结构写满，写不满判断。");
+    expect(parsed?.coverTitle).toBe("写作流程被压扁");
+    expect(parsed?.coverSubtitle).toBe("判断还是得自己下");
+    expect(parsed?.titleCandidates).toContain("创作者不该再自己排结构了");
+    expect(parsed?.firstReplyLinks).toEqual(["https://example.com/grok"]);
+  });
+
+  it("still splits the intro when the label is glued to the previous line or uses a small colon", () => {
+    const raw = `标题：主标题
+备选标题：
+- 创作者不该再自己排结构了引言﹕模型变强之后，卡住的是判断。
+## 写作流程被压成一次对话
+判断仍然得自己下。
+结尾：模型能把结构写满，写不满判断。`;
+    const parsed = parseDraftFromAIResponse(raw);
+    expect(parsed?.intro).toBe("模型变强之后，卡住的是判断。");
+    expect(parsed?.titleCandidates).toContain("创作者不该再自己排结构了");
+    expect(parsed?.titleCandidates.some((title) => title.includes("引言"))).toBe(false);
+    expect(parsed?.cta).toBe("模型能把结构写满，写不满判断。");
+  });
+
+  it("repairs trailing commas in fenced draft JSON", () => {
+    const raw = "```json\n{\"activeTitle\":\"能解析\",\"intro\":\"开头\",\"sections\":[{\"heading\":\"事实\",\"content\":\"内容\",}],\"cta\":\"收束\",}\n```";
+    const parsed = parseDraftFromAIResponse(raw);
+    expect(parsed?.activeTitle).toBe("能解析");
+    expect(parsed?.sections[0].heading).toBe("事实");
+    expect(parsed?.cta).toBe("收束");
+  });
+
+  it("parses a web research dump into intel items and ignores unmatched headlines", () => {
+    const items = parseIntelFromAIResponse(`1. [X 反方] 质量没有跟着变好
+套话变多，事实变少。
+https://example.com/con
+
+2. [新闻资讯] 官方说明写作流程被压进一次对话
+发布说明只确认了对话式成稿。
+https://example.com/news`);
+    expect(items).toHaveLength(2);
+    expect(items[0].source).toBe("X 反方");
+    expect(items[0].title).toBe("质量没有跟着变好");
+    expect(items[0].url).toBe("https://example.com/con");
+    expect(items[1].source).toBe("新闻资讯");
+
+    const topic = "Grok 4.5 对创作者写作流程的影响";
+    expect(
+      isResearchSnippetRelevant(
+        "Grok now drafts long posts for creators",
+        "writing workflow",
+        "https://example.com/grok",
+        topic
+      )
+    ).toBe(true);
+    expect(
+      isResearchSnippetRelevant(
+        "GPT-6 models demonstrate intrinsic protein-design capabilities",
+        "protein folding benchmark",
+        "https://example.com/protein",
+        topic
+      )
+    ).toBe(false);
+  });
+
+  it("does not treat a missing-source placeholder as article facts", () => {
+    const project = createSampleProject();
+    project.selectedHotTopic = buildQueryTopic("Grok 4.5 对创作者写作流程的影响");
+    project.topicKeyword = "Grok 4.5 对创作者写作流程的影响";
+    project.intelItems = [
+      {
+        id: "fallback",
+        source: "AI 整理",
+        title: "核查线索",
+        snippet: "未从公开源直接匹配，可点击「Grok X 扒料」或复制 Prompt 给 AI 搜集正反讨论。",
+        selected: true,
+      },
+    ];
+    const draft = buildAutoFilledDraft(project);
+    expect(draft.activeTitle).toContain("Grok 4.5");
+    expect(draft.intro).not.toContain("未从公开源直接匹配");
+    expect(draft.sections.some((section) => section.content.includes("未从公开源"))).toBe(
+      false
+    );
+    expect(draft.intro).toContain("贴回来");
   });
 });
