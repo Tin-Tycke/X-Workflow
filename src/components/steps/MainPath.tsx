@@ -75,7 +75,7 @@ export function MainPath() {
     if (!q) return;
     setBusy(true);
     setNotice(null);
-    setTargetAudience(project.targetAudience ?? "en");
+    setTargetAudience(project.targetAudience ?? "zh-CN");
     setSearchQuery(q);
     beginArticleFromTopic(q, { requestWebPaste: !isApiReady });
     const gathered = await gatherPublicIntel(q);
@@ -111,7 +111,7 @@ export function MainPath() {
 
       <div className="flex flex-wrap items-center justify-center gap-2">
         {TARGET_AUDIENCES.map((aud) => {
-          const active = (project.targetAudience ?? "en") === aud.id;
+          const active = (project.targetAudience ?? "zh-CN") === aud.id;
           return (
             <button
               key={aud.id}
@@ -127,46 +127,51 @@ export function MainPath() {
         })}
       </div>
 
-      <div className="space-y-2">
-        <div className="text-xs font-medium text-zinc-700">英文区快捷标签</div>
-        <div className="flex flex-wrap gap-1.5">
-          {[
-            "RH-Lean验证边界",
-            "超级智能是否到来",
-            "可粘贴Agent提示词",
-            "Agent做设计会露馅",
-            "证明可视化≠数学本身",
-          ].map((tag) => (
-            <button
-              key={tag}
-              type="button"
-              onClick={() => setCustom(tag)}
-              className="rounded-full border border-zinc-200 px-2.5 py-1 text-[11px] text-zinc-700"
+      {audience === "en" ? (
+        <div className="space-y-2">
+          <div className="text-xs font-medium text-zinc-700">English shortcut tags</div>
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              "Where a Lean proof stops being understanding",
+              "Whether superintelligence is here",
+              "An agent prompt you can paste",
+              "When an agent design looks hungry",
+              "A diagram is not the theorem",
+            ].map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                onClick={() => setCustom(tag)}
+                className="rounded-full border border-zinc-200 px-2.5 py-1 text-[11px] text-zinc-700"
+              >
+                {tag}
+              </button>
+            ))}
+            <span
+              title="Follow only if a high-engagement English longform exists"
+              className="rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] text-amber-800"
             >
-              {tag}
-            </button>
-          ))}
-          <span
-            title="先找得到高互动英文长文再跟，不要只追短讯"
-            className="rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] text-amber-800"
-          >
-            黄仁勋复职行情（谨慎，不追短讯）
-          </span>
+              Huang return rally (caution, not a news brief)
+            </span>
+          </div>
         </div>
-        <div className="text-xs text-zinc-500">中文区快捷标签（写成 X 长文，热度来自中文平台）</div>
-        <div className="flex flex-wrap gap-1.5">
-          {["神舟返回与出舱细节", "黎曼猜想人类能否读懂", "A股融资保证金下调"].map((tag) => (
-            <button
-              key={tag}
-              type="button"
-              onClick={() => setCustom(tag)}
-              className="rounded-full border border-dashed border-zinc-300 px-2.5 py-1 text-[11px] text-zinc-500"
-            >
-              {tag}
-            </button>
-          ))}
+      ) : (
+        <div className="space-y-2">
+          <div className="text-xs text-zinc-500">中文区快捷标签（写成 X 长文，热度来自中文平台）</div>
+          <div className="flex flex-wrap gap-1.5">
+            {["神舟返回与出舱细节", "黎曼猜想人类能否读懂", "A股融资保证金下调"].map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                onClick={() => setCustom(tag)}
+                className="rounded-full border border-dashed border-zinc-300 px-2.5 py-1 text-[11px] text-zinc-500"
+              >
+                {tag}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
 
       {hotItems.length > 0 && !picked && (
         <div className="space-y-2">
@@ -191,7 +196,7 @@ export function MainPath() {
                   title: item.title,
                   zhSummary: item.tag || item.source,
                   summary: item.source,
-                  recommendScore: 90,
+                  recommendScore: 0,
                   tag: item.tag || item.source,
                   source: item.source,
                   channel: "chinese",
@@ -209,7 +214,12 @@ export function MainPath() {
 
       {!picked && (
         <div className="space-y-3">
-          {topics.slice(0, 6).map((topic, index) => (
+          {topics
+            .filter((topic) =>
+              audience === "en" ? topic.channel !== "chinese" : topic.channel === "chinese"
+            )
+            .slice(0, 6)
+            .map((topic, index) => (
             <button
               key={topic.id}
               type="button"

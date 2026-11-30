@@ -15,11 +15,13 @@ describe("WorkflowApp full 7-upgrade experience", () => {
   it("recommends a topic, refines it, and does not publish a template", () => {
     render(<WorkflowApp />);
     expect(screen.getByText("建议先写")).toBeInTheDocument();
-    expect(screen.getByText("RH-Lean验证边界")).toBeInTheDocument();
     expect(screen.getByText("中文区快捷标签（写成 X 长文，热度来自中文平台）")).toBeInTheDocument();
+    expect(screen.queryByText("Where a Lean proof stops being understanding")).not.toBeInTheDocument();
     expect(screen.queryByText(/推荐 9/)).not.toBeInTheDocument();
     expect(screen.getByText("面向英文区")).toBeInTheDocument();
     fireEvent.click(screen.getByText("面向英文区"));
+    expect(screen.getByText("Where a Lean proof stops being understanding")).toBeInTheDocument();
+    expect(screen.queryByText("神舟返回与出舱细节")).not.toBeInTheDocument();
     fireEvent.click(
       screen.getByText("Nvidia hits pause on chip shipments to Southeast Asia")
     );
