@@ -7,6 +7,8 @@ import {
   formatXArticleHtml,
   formatXPostBody,
   buildXExtensionPayload,
+  collectCitationLinks,
+  countArticleWords,
   isCaptionComplete,
   isPlaceholderDraft,
   runPublishChecks,
@@ -223,5 +225,48 @@ describe("social_publishing pre-flight checks", () => {
     expect(payload.bodyImages).toHaveLength(1);
     expect(payload.bodyImages[0].marker).toBe("（图一）");
     expect(payload.bodyImages[0].dataUrl).toContain("data:image/png");
+  });
+
+  it("requires English long-form length and at least two real citations", () => {
+    const project = asLongDraft(createSampleProject());
+    project.targetAudience = "en";
+    project.topicKeyword = "nvidia pause shipments";
+    project.selectedHotTopic = null;
+    project.activeTitle = "Nvidia's pause is a supply story";
+    project.intro = "The halt showed up in customer emails. ".repeat(40);
+    project.sections = project.sections.map((section) => ({
+      ...section,
+      heading: "What stopped",
+      content: "Reuters reported a pause in some shipments. ".repeat(80),
+    }));
+    project.cta = "Delivered compute is the scarce thing.";
+    expect(countArticleWords(project)).toBeGreaterThanOrEqual(900);
+    expect(runPublishChecks(project).items.find((item) => item.id === "en-citations")?.passed).toBe(
+      false
+    );
+
+    project.intelItems = [
+      {
+        id: "a",
+        source: "新闻资讯",
+        title: "Reuters",
+        snippet: "Shipments paused.",
+        url: "https://www.reuters.com/technology/nvidia-pause",
+        selected: true,
+      },
+      {
+        id: "b",
+        source: "Hacker News",
+        title: "HN thread",
+        snippet: "Buyers are waiting.",
+        url: "https://www.theverge.com/nvidia-shipments",
+        selected: true,
+      },
+    ];
+    project.firstReplyLinks = collectCitationLinks(project);
+    const report = runPublishChecks(project);
+    expect(report.items.find((item) => item.id === "en-longform-words")?.passed).toBe(true);
+    expect(report.items.find((item) => item.id === "en-citations")?.passed).toBe(true);
+    expect(report.ready).toBe(true);
   });
 });

@@ -30,6 +30,8 @@ export const X_ARTICLE_LIMITS = {
   imageMax: 10,
 } as const;
 
+export const ENGLISH_LONGFORM_MIN_WORDS = 900;
+
 export const PLACEHOLDER_DRAFT_MARK = "【提纲占位，尚未成稿】";
 
 const PLACEHOLDER_HINTS = [
@@ -181,6 +183,36 @@ const AUTHORITATIVE_DOMAINS = [
  * (Step 2 editor, Step 4 pre-flight checks, and Drafts modal).
  * Counts non-whitespace characters of title, intro, sections, and CTA only.
  */
+export function countArticleWords(project: ArticleProject): number {
+  const combined = [
+    project.activeTitle || "",
+    project.intro || "",
+    ...project.sections.map((section) => `${section.heading || ""} ${section.content || ""}`),
+    project.cta || "",
+  ].join(" ");
+  return combined
+    .split(/\s+/)
+    .filter((word) => /[A-Za-z0-9]/.test(word)).length;
+}
+
+export function collectCitationLinks(project: ArticleProject, max = 3): string[] {
+  const pool = [
+    ...(project.firstReplyLinks ?? []),
+    ...(project.intelItems ?? [])
+      .filter((item) => item.selected && item.url)
+      .map((item) => item.url as string),
+  ];
+  const links: string[] = [];
+  for (const raw of pool) {
+    const url = raw.trim();
+    if (!/^https?:\/\//i.test(url) || url.includes("news.google.com")) continue;
+    if (links.includes(url)) continue;
+    links.push(url);
+    if (links.length >= max) break;
+  }
+  return links;
+}
+
 export function countArticleChars(project: ArticleProject): number {
   const combined = [
     project.activeTitle || "",
@@ -576,6 +608,33 @@ export function runPublishChecks(project: ArticleProject): PublishCheckReport {
           : "通过 未挂无关外链",
     },
   ];
+
+  if ((project.targetAudience ?? "zh-CN") === "en") {
+    const words = countArticleWords(project);
+    const citations = collectCitationLinks(project);
+    items.push(
+      {
+        id: "en-longform-words",
+        label: `英文长文至少 ${ENGLISH_LONGFORM_MIN_WORDS} 个词`,
+        passed: words >= ENGLISH_LONGFORM_MIN_WORDS,
+        severity: "error",
+        detail:
+          words >= ENGLISH_LONGFORM_MIN_WORDS
+            ? `通过 英文正文约 ${words} 词`
+            : `英文正文约 ${words} 词，未达到长文标准（至少 ${ENGLISH_LONGFORM_MIN_WORDS} 词）`,
+      },
+      {
+        id: "en-citations",
+        label: "至少 2 条真实出处链接",
+        passed: citations.length >= 2,
+        severity: "error",
+        detail:
+          citations.length >= 2
+            ? `通过 已挂 ${citations.length} 条出处`
+            : "英文长文需要至少 2 条来自公开检索或正文的 http 出处，不能空引",
+      }
+    );
+  }
 
   const passedCount = items.filter((i) => i.passed).length;
   const ready = items

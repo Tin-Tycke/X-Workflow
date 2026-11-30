@@ -80,6 +80,25 @@ describe("research, ranked Chinese summaries, and 4-type angle helpers", () => {
     expect(prompt).toContain("1500 到 2500 字");
     expect(prompt).toContain("禁用间隔号");
 
+    const english = createSampleProject();
+    english.targetAudience = "en";
+    english.topicKeyword = "Nvidia pauses Southeast Asia chip shipments";
+    english.intelItems = [
+      {
+        id: "src-1",
+        source: "新闻资讯",
+        title: "Reuters report",
+        snippet: "Nvidia told customers some shipments would pause.",
+        url: "https://www.reuters.com/technology/nvidia-pause",
+        selected: true,
+      },
+    ];
+    const englishPrompt = buildDraftPrompt({ project: english, author: DEFAULT_AUTHOR });
+    expect(englishPrompt).toContain("1,200 to 2,000 words");
+    expect(englishPrompt).toContain("Never invent a URL");
+    expect(englishPrompt).toContain("https://www.reuters.com/technology/nvidia-pause");
+    expect(englishPrompt).toContain("Title:");
+
     const raw = JSON.stringify({
       titleCandidates: ["OpenAI · 新动向"],
       activeTitle: "先说人话：OpenAI · 新动向",
@@ -244,6 +263,26 @@ https://example.com/grok`;
     expect(parsed.raw).toBe(raw);
     expect(parsed.reason).toContain("原文已保留");
     expect(httpStatusForDraftParse(parsed)).toBe(502);
+
+    const englishRaw = `Title: Nvidia's pause is a supply story, not a slogan
+Intro: The shipment halt showed up first in customer emails, not in a keynote.
+## What actually stopped
+Reuters reported that some Southeast Asia orders were held. That is the fact. The rest is people guessing about demand.
+Ending: The scarce thing is delivered compute, not another narrative.
+Cover title: Shipments paused
+Cover subtitle: Compute got harder to buy
+Sources:
+https://www.reuters.com/technology/nvidia-pause`;
+    const englishParsed = parseDraftFromAIResponse(englishRaw);
+    if (!englishParsed.ok) throw new Error(englishParsed.reason);
+    expect(englishParsed.draft.activeTitle).toBe(
+      "Nvidia's pause is a supply story, not a slogan"
+    );
+    expect(englishParsed.draft.sections[0].heading).toBe("What actually stopped");
+    expect(englishParsed.draft.cta).toContain("delivered compute");
+    expect(englishParsed.draft.firstReplyLinks).toEqual([
+      "https://www.reuters.com/technology/nvidia-pause",
+    ]);
     expect(AI_GENERATE_TIMEOUT_MS).toBeGreaterThanOrEqual(90_000);
   });
 

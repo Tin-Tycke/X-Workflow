@@ -16,7 +16,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { TutorialModePanel } from "@/components/steps/TutorialModePanel";
-import { finishArticleHandoff } from "@/lib/articleHandoff";
+import { finishArticleHandoff, gatherPublicIntel, generateLockedDraft } from "@/lib/articleHandoff";
 import { AI_PROVIDER_IDS, validateProviderConfig } from "@/lib/providers";
 import {
   QUICK_HOTSPOT_TAGS,
@@ -74,7 +74,6 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
     setActiveTitle,
     applyGeneratedDraft,
     beginArticleFromTopic,
-    setPendingApiGenerate,
   } = useWorkflowStore();
 
   const { collabMode, activeProvider, providers, author } = useSettingsStore();
@@ -471,13 +470,23 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
   const handleWriteTopicNow = async () => {
     const q = project.searchQuery.trim();
     if (!q) return;
-    if (isApiReady) {
-      beginArticleFromTopic(q, { requestWebPaste: false });
-      setPendingApiGenerate(true);
+    setGenError(null);
+    setTargetAudience("en");
+    beginArticleFromTopic(q, { requestWebPaste: !isApiReady });
+    const gathered = await gatherPublicIntel(q);
+    if (gathered.items.length > 0) {
+      useWorkflowStore.getState().setIntelItems(gathered.items);
+    }
+    setCollectNotice(gathered.notice);
+    if (!isApiReady) {
+      await copyPromptForLatestTopic();
       return;
     }
-    beginArticleFromTopic(q, { requestWebPaste: true });
-    await copyPromptForLatestTopic();
+    const result = await generateLockedDraft();
+    if (!result.ok) {
+      setGenError(result.error || "AI 生成失败");
+      useWorkflowStore.getState().setWebPasteRequested(true);
+    }
   };
 
   const handleParseIntelPaste = () => {
@@ -688,7 +697,7 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
         <div className="space-y-6 pt-2">
           <div className="space-y-2 text-center">
             <h2 className="text-2xl font-semibold tracking-tight text-zinc-900">
-              今天想抓什么热点？
+              今天想写哪篇英文长文？
             </h2>
             <p className="text-xs text-zinc-500">
               按推荐度从高到低排列 自动附中文大意 选中后由 AI 定制切入点与全面搜集
@@ -760,10 +769,10 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
             className="flex w-full items-center justify-center gap-1.5 rounded-2xl bg-indigo-600 px-4 py-3 text-sm font-medium text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Sparkles className="h-4 w-4" />
-            就用这个选题写长文
+            写成英文区长文
           </button>
           <p className="text-center text-[11px] text-zinc-500">
-            输入题目后直接写。没有 API Key 会打开网页版 Prompt，把 Grok / Gemini / ChatGPT / Muse 的全文贴回来即可发布。
+            面向英文区的完整长文。先拉公开出处，再写正文、配图和引用。有 API 直接成稿；没有 Key 就把带出处的 Prompt 交给 Grok / Gemini / ChatGPT / Muse，贴回后继续补图和引用。
           </p>
 
           {/* Row 1: Broad Macro Themes */}

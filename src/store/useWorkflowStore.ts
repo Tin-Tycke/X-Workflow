@@ -105,6 +105,7 @@ export interface WorkflowState {
   setActiveTitle: (title: string) => void;
   setIntro: (intro: string) => void;
   setCta: (cta: string) => void;
+  setFirstReplyLinks: (links: string[]) => void;
   removeFirstReplyLink: (url: string) => void;
   setBodyImages: (images: BodyImageItem[]) => void;
   removeBodyImage: (id: string) => void;
@@ -244,7 +245,10 @@ export const useWorkflowStore = create<WorkflowState>()(
           if (!title) return state;
           const topic = buildQueryTopic(title);
           const label = preferChineseTopicLabel(topic.title, topic.zhSummary);
-          const angle = `就「${clipTopicLabel(label, 36)}」直接下判断，只写能核实的事实`;
+          const english = state.project.targetAudience === "en";
+          const angle = english
+            ? `Take a clear side on "${clipTopicLabel(label, 80)}" and use only facts you can point to.`
+            : `就「${clipTopicLabel(label, 36)}」直接下判断，只写能核实的事实`;
           const base: ArticleProject = {
             ...state.project,
             track: "news",
@@ -825,6 +829,15 @@ export const useWorkflowStore = create<WorkflowState>()(
           project: {
             ...state.project,
             cta,
+            updatedAt: nowIso(),
+          },
+        })),
+
+      setFirstReplyLinks: (links) =>
+        set((state) => ({
+          project: {
+            ...state.project,
+            firstReplyLinks: links,
             updatedAt: nowIso(),
           },
         })),

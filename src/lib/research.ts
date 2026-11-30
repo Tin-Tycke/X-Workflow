@@ -505,6 +505,66 @@ export function buildIntelPrompt(params: {
   ].join("\n");
 }
 
+function buildEnglishLongformPrompt(input: {
+  topic: string;
+  angle: string;
+  modeName: string;
+  intel: string;
+  rules: string;
+}): string {
+  return [
+    "Write a finished long-form X Article for the English-speaking audience. This is the piece that gets bookmarked, not a caption and not a thread of takes.",
+    "",
+    "Length: 1,200 to 2,000 words. Four or five sections. Short headings. Blank lines between paragraphs. No bullet-outline body.",
+    "",
+    "Craft:",
+    "- Open on a concrete scene or a hard claim. No throat-clearing, no \"in today's world\", no \"let's dive in\".",
+    "- First person. Sound like a sharp reporter who has read the primary sources, not a brand account.",
+    "- Every factual sentence must come from the source pack below. Name the outlet or account in the sentence. If a number is not in the pack, do not invent it. Say what is still unknown.",
+    "- Put the judgment in the prose. Do not end with a question, a poll, or \"let me know what you think\".",
+    "- Banned phrasing: delve, tapestry, landscape, game-changer, it's worth noting, furthermore, moreover, in conclusion.",
+    "- Title under 100 characters. Specific. Cover title under 40 characters.",
+    "- Where a screenshot, chart, or primary-page photo would prove a claim, put one Markdown image on its own line: ![what the image shows](images/01.png) and increment the number. Do not describe a fake image.",
+    "",
+    "House voice rules (apply them in English):",
+    input.rules,
+    "",
+    `Topic: ${input.topic}`,
+    `Angle: ${input.angle}`,
+    `Form: ${input.modeName}`,
+    "",
+    "Source pack. These are the only materials you may cite. Copy URLs exactly. Never invent a URL.",
+    input.intel,
+    "",
+    "Return one JSON object and nothing else:",
+    "{",
+    '  "titleCandidates": ["specific title", "counter-title", "stakes title", "scene title"],',
+    '  "activeTitle": "the title you would actually publish",',
+    '  "intro": "the lede, two or three short paragraphs",',
+    '  "sections": [',
+    '    { "heading": "short heading", "content": "250 to 400 words with named sources and a blank line between paragraphs. Optional image line: ![chart or screenshot](images/01.png)", "imageCaption": "English caption for the real image, or omit" }',
+    "  ],",
+    '  "cta": "one closing judgment, no question",',
+    '  "firstReplyLinks": ["https://real-source-from-the-pack", "https://second-real-source"],',
+    '  "coverTitle": "short cover line",',
+    '  "coverSubtitle": "one-line stake"',
+    "}",
+    "",
+    "If you cannot return JSON, use these labels on their own lines instead:",
+    "Title: ...",
+    "Alternative titles:",
+    "- ...",
+    "Intro: ...",
+    "## Section heading",
+    "Paragraphs.",
+    "Ending: ...",
+    "Cover title: ...",
+    "Cover subtitle: ...",
+    "Sources:",
+    "https://real-source-from-the-pack",
+  ].join("\n");
+}
+
 export function buildDraftPrompt(params: {
   project: ArticleProject;
   author: AuthorProfile;
@@ -527,10 +587,11 @@ export function buildDraftPrompt(params: {
 
   const rules = author.voiceRules?.trim() || DEFAULT_VOICE_RULES;
   const audience = project.targetAudience ?? "zh-CN";
+  if (audience === "en") {
+    return buildEnglishLongformPrompt({ topic, angle, modeName: modeMeta.name, intel, rules });
+  }
   const languageRule =
-    audience === "en"
-      ? "【强制输出语言】全文所有字段（titleCandidates activeTitle intro sections cta coverTitle coverSubtitle）必须全部使用地道英文。"
-      : audience === "zh-TW"
+    audience === "zh-TW"
       ? "【强制输出语言】即使原始主题或情报是英文，全文所有字段（titleCandidates activeTitle intro sections cta coverTitle coverSubtitle）必须全部使用地道繁體中文，不可直接照搬英文标题。"
       : "【强制输出语言】即使原始主题或情报是英文，全文所有字段（titleCandidates activeTitle intro sections cta coverTitle coverSubtitle）必须全部使用地道简体中文，不可直接照搬英文标题。";
 
@@ -796,11 +857,40 @@ const DRAFT_LABELS: Record<string, DraftField | "title"> = {
   首评链接: "links",
   小标题: "section",
   章节: "section",
+  "Alternative titles": "candidates",
+  "Cover subtitle": "coverSubtitle",
+  "Cover title": "coverTitle",
+  Title: "title",
+  Headline: "title",
+  Intro: "intro",
+  Lede: "intro",
+  Ending: "cta",
+  Sources: "links",
+  References: "links",
 };
 
 const DRAFT_LABEL_KEYS = Object.keys(DRAFT_LABELS).sort(
   (a, b) => b.length - a.length
 );
+
+function matchDraftLabel(line: string): { key: string; rest: string } | null {
+  const trimmed = line.trim();
+  const lower = trimmed.toLowerCase();
+  for (const key of DRAFT_LABEL_KEYS) {
+    const keyLower = key.toLowerCase();
+    if (
+      lower === keyLower ||
+      lower.startsWith(`${keyLower}:`) ||
+      lower.startsWith(`${keyLower}：`)
+    ) {
+      return {
+        key,
+        rest: trimmed.slice(key.length).replace(/^[\s:：]+/, ""),
+      };
+    }
+  }
+  return null;
+}
 
 function preprocessDraftText(raw: string): string {
   const normalized = raw.replace(/\r\n/g, "\n").replace(/[﹕︰]/g, "：");
@@ -880,9 +970,14 @@ function parseLabeledDraft(raw: string): GeneratedDraftPayload | null {
 
   for (const line of lines) {
     const heading = line.match(/^(#{1,3})\s+(.+?)\s*$/);
-    const labelMatch = line.match(/^([^:：]{1,12})\s*[:：]\s*(.*)$/);
-    const labelKey = labelMatch ? labelMatch[1].trim() : "";
-    const mapped = DRAFT_LABELS[labelKey];
+    const englishLabel = matchDraftLabel(line);
+    const labelMatch = englishLabel
+      ? null
+      : line.match(/^([^:：]{1,12})\s*[:：]\s*(.*)$/);
+    const labelKey = englishLabel?.key || (labelMatch ? labelMatch[1].trim() : "");
+    const mapped = englishLabel
+      ? DRAFT_LABELS[englishLabel.key]
+      : DRAFT_LABELS[labelKey];
 
     if (heading) {
       const level = heading[1].length;
@@ -902,7 +997,7 @@ function parseLabeledDraft(raw: string): GeneratedDraftPayload | null {
 
     if (mapped) {
       sawStructure = true;
-      const rest = (labelMatch?.[2] || "").trim();
+      const rest = (englishLabel?.rest || labelMatch?.[2] || "").trim();
       if (mapped === "title") {
         if (rest) title = rest;
         field = "pre";

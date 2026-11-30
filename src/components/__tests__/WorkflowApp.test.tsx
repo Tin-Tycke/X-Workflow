@@ -92,7 +92,7 @@ describe("WorkflowApp full 7-upgrade experience", () => {
     fireEvent.change(screen.getByPlaceholderText(/输入关键词搜热点/), {
       target: { value: "Grok 4.5 对创作者写作流程的影响" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "就用这个选题写长文" }));
+    fireEvent.click(screen.getByRole("button", { name: "写成英文区长文" }));
 
     expect(useWorkflowStore.getState().currentStep).toBe(2);
     expect(useWorkflowStore.getState().project.topicKeyword).toBe(
@@ -174,7 +174,7 @@ describe("WorkflowApp full 7-upgrade experience", () => {
     fireEvent.change(screen.getByPlaceholderText(/输入关键词搜热点/), {
       target: { value: topic },
     });
-    fireEvent.click(screen.getByRole("button", { name: "就用这个选题写长文" }));
+    fireEvent.click(screen.getByRole("button", { name: "写成英文区长文" }));
 
     await waitFor(() => {
       expect(useWorkflowStore.getState().project.activeTitle).toBe("可发布标题");
@@ -196,7 +196,7 @@ describe("WorkflowApp full 7-upgrade experience", () => {
     fireEvent.change(screen.getByPlaceholderText(/输入关键词搜热点/), {
       target: { value: topic },
     });
-    fireEvent.click(screen.getByRole("button", { name: "就用这个选题写长文" }));
+    fireEvent.click(screen.getByRole("button", { name: "写成英文区长文" }));
     const placeholder = useWorkflowStore.getState().project;
     expect(placeholder.articleStatus).toBe("placeholder");
     expect(placeholder.activeTitle).toBe(topic);

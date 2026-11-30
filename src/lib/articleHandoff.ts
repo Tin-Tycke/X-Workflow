@@ -1,7 +1,10 @@
 import { renderCoverDataUrl } from "@/lib/coverSnapshot";
-import { selectKeySourceLinks, runPublishChecks } from "@/lib/publishing";
+import { collectCitationLinks, selectKeySourceLinks, runPublishChecks } from "@/lib/publishing";
+import { validateProviderConfig } from "@/lib/providers";
+import { buildDraftPrompt, type GeneratedDraftPayload } from "@/lib/research";
+import { useSettingsStore } from "@/store/useSettingsStore";
 import { useWorkflowStore } from "@/store/useWorkflowStore";
-import type { ArticleProject, ArticleSection } from "@/types/workflow";
+import type { ArticleProject, ArticleSection, IntelItem } from "@/types/workflow";
 
 function sourceUrlsFor(project: ArticleProject): Array<{ url: string; title?: string; primary?: boolean }> {
   const primaryUrl = project.selectedHotTopic?.url?.trim();
@@ -105,9 +108,83 @@ export function writeCoverDataUrl(project: ArticleProject): string {
   return "已生成 5:2 封面。";
 }
 
+export async function gatherPublicIntel(
+  query: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<{ items: IntelItem[]; notice: string }> {
+  try {
+    const res = await fetchImpl("/api/research", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query, topic: query }),
+    });
+    if (!res.ok) {
+      return {
+        items: [],
+        notice: `公开检索失败（HTTP ${res.status}）。没有写入未核实的占位情报。`,
+      };
+    }
+    const data = (await res.json()) as { items?: IntelItem[]; notice?: string };
+    const items = Array.isArray(data.items) ? data.items : [];
+    return {
+      items,
+      notice:
+        data.notice ||
+        (items.length > 0
+          ? `已收集 ${items.length} 条公开出处，写稿只能引用这些链接。`
+          : "公开源没有对上这个选题。没有写入未核实的占位情报。"),
+    };
+  } catch {
+    return { items: [], notice: "公开检索失败。没有写入未核实的占位情报。" };
+  }
+}
+
+export async function generateLockedDraft(): Promise<{ ok: boolean; error?: string }> {
+  const settings = useSettingsStore.getState();
+  const provider = settings.providers[settings.activeProvider];
+  if (settings.collabMode !== "api" || !validateProviderConfig(provider).valid) {
+    return { ok: false, error: "未配置 API Key" };
+  }
+  const project = useWorkflowStore.getState().project;
+  const prompt = buildDraftPrompt({ project, author: settings.author });
+  try {
+    const res = await fetch("/api/ai/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        provider: {
+          id: provider.id,
+          protocol: provider.protocol,
+          apiKey: provider.apiKey,
+          baseUrl: provider.baseUrl,
+          model: provider.model,
+        },
+        prompt,
+        voiceRules: settings.author.voiceRules,
+      }),
+    });
+    const data = (await res.json()) as { draft?: GeneratedDraftPayload; error?: string };
+    if (!res.ok || !data.draft) {
+      return { ok: false, error: data.error || "AI 生成失败" };
+    }
+    useWorkflowStore.getState().applyGeneratedDraft(data.draft);
+    await finishArticleHandoff();
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "网络请求失败" };
+  }
+}
+
 export async function finishArticleHandoff(): Promise<void> {
   const store = useWorkflowStore.getState();
-  const imageNotice = await attachSourceImages(store.project, store.updateSection);
+  const citations = collectCitationLinks(store.project);
+  if (citations.length > 0) {
+    store.setFirstReplyLinks(citations);
+  }
+  const imageNotice = await attachSourceImages(
+    useWorkflowStore.getState().project,
+    useWorkflowStore.getState().updateSection
+  );
   const coverNotice = writeCoverDataUrl(useWorkflowStore.getState().project);
   const report = runPublishChecks(useWorkflowStore.getState().project);
   const readyNote = report.ready

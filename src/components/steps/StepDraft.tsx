@@ -194,17 +194,20 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
     }
   };
 
+  const webPasteRequested = useWorkflowStore((state) => state.webPasteRequested);
+
+  useEffect(() => {
+    if (!webPasteRequested) return;
+    setShowPasteBox(true);
+    useWorkflowStore.getState().setWebPasteRequested(false);
+  }, [webPasteRequested]);
+
   useEffect(() => {
     const state = useWorkflowStore.getState();
-    if (state.webPasteRequested) {
-      setShowPasteBox(true);
-      state.setWebPasteRequested(false);
-    }
     if (state.pendingApiGenerate) {
       state.setPendingApiGenerate(false);
       if (isApiReady) void handleApiGenerate();
     }
-    // Mount-only handoff from「就用这个选题写长文」.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
