@@ -22,6 +22,57 @@ export interface PublishCheckReport {
 
 const CN_NUMS = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九", "十"];
 
+/** X Articles composer bounds. Title matches the public 100-character field. Body minimum is the long-form target, not a 40-character bar. */
+export const X_ARTICLE_LIMITS = {
+  titleMax: 100,
+  bodyMin: 1500,
+  bodyMax: 100_000,
+  imageMax: 10,
+} as const;
+
+export const PLACEHOLDER_DRAFT_MARK = "【提纲占位，尚未成稿】";
+
+const PLACEHOLDER_HINTS = [
+  PLACEHOLDER_DRAFT_MARK,
+  "贴回来再整篇替换",
+  "手头还没有可以引用的一手出处",
+  "未从公开源直接匹配",
+];
+
+const MD_IMAGE = /!\[([^\]]*)\]\(([^)]+)\)/g;
+
+export function isPlaceholderDraft(project: ArticleProject): boolean {
+  if (project.articleStatus === "placeholder") return true;
+  const blob = [
+    project.activeTitle,
+    project.intro,
+    ...project.sections.map((section) => `${section.heading}\n${section.content}`),
+    project.cta,
+  ].join("\n");
+  return PLACEHOLDER_HINTS.some((hint) => blob.includes(hint));
+}
+
+export function replaceMarkdownImagesWithMarkers(
+  text: string,
+  startAt = 1
+): { text: string; nextIndex: number; replaced: number } {
+  let index = startAt;
+  let replaced = 0;
+  const next = text.replace(MD_IMAGE, () => {
+    replaced += 1;
+    const marker = formatFigureMarker(index);
+    index += 1;
+    return marker;
+  });
+  return { text: next, nextIndex: index, replaced };
+}
+
+export function countAttachedImages(project: ArticleProject): number {
+  const sectionImages = project.sections.filter((section) => section.imageDataUrl).length;
+  const libraryImages = (project.bodyImages ?? []).length;
+  return sectionImages + libraryImages;
+}
+
 export function formatFigureMarker(figNumber: number): string {
   const label =
     figNumber >= 1 && figNumber <= 10 ? CN_NUMS[figNumber] : String(figNumber);
@@ -167,8 +218,10 @@ export function formatXPostBody(project: ArticleProject): string {
   }
   let figCounter = 0;
   for (const sec of project.sections) {
-    const lines = [sec.heading.trim(), sec.content.trim()].filter(Boolean);
-    if (sec.imageDataUrl) {
+    const replaced = replaceMarkdownImagesWithMarkers(sec.content.trim(), figCounter + 1);
+    figCounter = replaced.nextIndex - 1;
+    const lines = [sec.heading.trim(), replaced.text].filter(Boolean);
+    if (sec.imageDataUrl && replaced.replaced === 0) {
       figCounter += 1;
       lines.push(formatFigureMarker(figCounter));
     }
@@ -196,9 +249,14 @@ export function formatXArticleBodyOnly(project: ArticleProject): string {
       parts.push(sec.heading.trim());
     }
     if (sec.content.trim()) {
-      parts.push(sec.content.trim());
-    }
-    if (sec.imageDataUrl) {
+      const replaced = replaceMarkdownImagesWithMarkers(sec.content.trim(), figCounter + 1);
+      figCounter = replaced.nextIndex - 1;
+      parts.push(replaced.text);
+      if (sec.imageDataUrl && replaced.replaced === 0) {
+        figCounter += 1;
+        parts.push(formatFigureMarker(figCounter));
+      }
+    } else if (sec.imageDataUrl) {
       figCounter += 1;
       parts.push(formatFigureMarker(figCounter));
     }
@@ -224,28 +282,29 @@ function escapeHtml(text: string): string {
 export function formatXArticleHtml(project: ArticleProject): string {
   const blocks: string[] = [];
 
+  let figCounter = 0;
   const pushParagraphs = (raw: string) => {
-    for (const para of raw.split(/\n+/)) {
+    const replaced = replaceMarkdownImagesWithMarkers(raw, figCounter + 1);
+    figCounter = replaced.nextIndex - 1;
+    for (const para of replaced.text.split(/\n+/)) {
       const clean = para.trim();
       if (clean) {
         blocks.push(`<p>${escapeHtml(clean)}</p>`);
       }
     }
+    return replaced.replaced;
   };
 
   if (project.intro.trim()) {
     pushParagraphs(project.intro);
   }
 
-  let figCounter = 0;
   for (const sec of project.sections) {
     if (sec.heading.trim()) {
       blocks.push(`<h2>${escapeHtml(sec.heading.trim())}</h2>`);
     }
-    if (sec.content.trim()) {
-      pushParagraphs(sec.content);
-    }
-    if (sec.imageDataUrl) {
+    const replacedCount = sec.content.trim() ? pushParagraphs(sec.content) : 0;
+    if (sec.imageDataUrl && replacedCount === 0) {
       figCounter += 1;
       blocks.push(`<p>${escapeHtml(formatFigureMarker(figCounter))}</p>`);
     }
@@ -298,7 +357,13 @@ export function runPublishChecks(project: ArticleProject): PublishCheckReport {
   const hasMiddleDot = violations.some((v) => v.rule === "禁用间隔号");
   const hasAiSlop = violations.some((v) => v.rule === "禁止铺垫表态");
   const hasBadEnding = violations.some((v) => v.rule === "结尾收束规范");
-  const hasAnyContent = charCount >= 40;
+  const longEnough = charCount >= X_ARTICLE_LIMITS.bodyMin;
+  const withinBodyLimit = charCount <= X_ARTICLE_LIMITS.bodyMax;
+  const titleLength = (project.activeTitle || "").trim().length;
+  const titleWithinLimit = titleLength > 0 && titleLength <= X_ARTICLE_LIMITS.titleMax;
+  const imageCount = countAttachedImages(project);
+  const imagesWithinLimit = imageCount <= X_ARTICLE_LIMITS.imageMax;
+  const placeholder = isPlaceholderDraft(project);
 
   const topicContext = [
     project.selectedHotTopic?.title || "",
@@ -393,12 +458,48 @@ export function runPublishChecks(project: ArticleProject): PublishCheckReport {
     },
     {
       id: "body-completeness",
-      label: "正文内容完整与段间空行",
-      passed: hasAnyContent,
+      label: "正文达到长文标准（1500字以上）",
+      passed: longEnough,
       severity: "error",
-      detail: hasAnyContent
+      detail: longEnough
         ? `通过 当前正文约 ${charCount} 字`
-        : "正文内容过短，请先生成或补充核心段落",
+        : `正文未达到长文标准（至少 ${X_ARTICLE_LIMITS.bodyMin} 字），当前正文约 ${charCount} 字`,
+    },
+    {
+      id: "not-placeholder",
+      label: "不是提纲占位稿",
+      passed: !placeholder,
+      severity: "error",
+      detail: placeholder
+        ? "这是未完成的提纲占位，不能当作可发布正文"
+        : "通过 不是提纲占位稿",
+    },
+    {
+      id: "x-title-limit",
+      label: `标题不超过 ${X_ARTICLE_LIMITS.titleMax} 字`,
+      passed: titleWithinLimit,
+      severity: "error",
+      detail: titleWithinLimit
+        ? `通过 标题 ${titleLength} 字`
+        : `标题 ${titleLength} 字，超过 X Articles 的 ${X_ARTICLE_LIMITS.titleMax} 字上限`,
+    },
+    {
+      id: "x-body-limit",
+      label: `正文不超过 ${X_ARTICLE_LIMITS.bodyMax} 字`,
+      passed: withinBodyLimit,
+      severity: "error",
+      detail: withinBodyLimit
+        ? `通过 正文约 ${charCount} 字，未超过 X Articles 上限`
+        : `正文约 ${charCount} 字，超过 X Articles 的 ${X_ARTICLE_LIMITS.bodyMax} 字上限`,
+    },
+    {
+      id: "x-image-limit",
+      label: `配图不超过 ${X_ARTICLE_LIMITS.imageMax} 张`,
+      passed: imagesWithinLimit,
+      severity: "error",
+      detail: imagesWithinLimit
+        ? `通过 配图 ${imageCount} 张`
+        : `配图 ${imageCount} 张，超过 X Articles 的 ${X_ARTICLE_LIMITS.imageMax} 张上限`,
     },
     {
       id: "image-caption-complete",

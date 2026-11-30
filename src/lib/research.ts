@@ -8,6 +8,7 @@ import type {
   IntelItem,
   TrendChannel,
 } from "@/types/workflow";
+import { PLACEHOLDER_DRAFT_MARK } from "@/lib/publishing";
 import { DEFAULT_VOICE_RULES, sanitizeVoiceText } from "@/lib/styleRules";
 import { convertToTraditional } from "@/lib/scriptConvert";
 import { getContentModeMeta } from "@/lib/templates";
@@ -1268,8 +1269,15 @@ export function buildAutoFilledDraft(
     coverSubtitle: angle ? angle.slice(0, 24) : "一手出处核查与真实判断",
   };
 
+  const withMark = (payload: GeneratedDraftPayload): GeneratedDraftPayload => ({
+    ...payload,
+    intro: payload.intro.startsWith(PLACEHOLDER_DRAFT_MARK)
+      ? payload.intro
+      : `${PLACEHOLDER_DRAFT_MARK}${payload.intro}`,
+  });
+
   if (project.targetAudience === "zh-TW") {
-    return {
+    return withMark({
       ...rawPayload,
       titleCandidates: rawPayload.titleCandidates.map(convertToTraditional),
       activeTitle: convertToTraditional(rawPayload.activeTitle),
@@ -1288,8 +1296,8 @@ export function buildAutoFilledDraft(
       coverSubtitle: rawPayload.coverSubtitle
         ? convertToTraditional(rawPayload.coverSubtitle)
         : undefined,
-    };
+    });
   }
 
-  return rawPayload;
+  return withMark(rawPayload);
 }

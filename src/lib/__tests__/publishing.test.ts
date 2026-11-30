@@ -7,17 +7,33 @@ import {
   formatXArticleHtml,
   formatXPostBody,
   isCaptionComplete,
+  isPlaceholderDraft,
   runPublishChecks,
   selectKeySourceLinks,
+  X_ARTICLE_LIMITS,
 } from "@/lib/publishing";
+import { buildAutoFilledDraft } from "@/lib/research";
 import { createSampleProject } from "@/lib/templates";
+import type { ArticleProject } from "@/types/workflow";
+
+function asLongDraft(project: ArticleProject): ArticleProject {
+  const sentence = "这件事改变的是具体做法，不是又一个新名词。";
+  project.articleStatus = "draft";
+  project.intro = sentence.repeat(10);
+  project.sections = project.sections.map((section) => ({
+    ...section,
+    content: sentence.repeat(30),
+  }));
+  project.cta = "格局已经改写。";
+  return project;
+}
 
 describe("social_publishing pre-flight checks", () => {
   it("passes all error-level checks and formats Rich-Text H2 HTML without duplicating main title", () => {
-    const project = createSampleProject();
+    const project = asLongDraft(createSampleProject());
     const report = runPublishChecks(project);
     expect(report.ready).toBe(true);
-    expect(report.totalCount).toBe(7);
+    expect(report.totalCount).toBe(11);
     expect(formatXPostBody(project)).toContain(project.activeTitle);
 
     const html = formatXArticleHtml(project);
@@ -150,5 +166,51 @@ describe("social_publishing pre-flight checks", () => {
     expect(
       report.items.find((i) => i.id === "links-in-first-reply")?.passed
     ).toBe(false);
+  });
+
+  it("strips Markdown image syntax from X HTML and uses a figure marker", () => {
+    const project = createSampleProject();
+    project.sections[0].content = "事实写在这里。\n\n![证据图](images/01.png)";
+    project.sections[0].imageDataUrl = undefined;
+    const html = formatXArticleHtml(project);
+    expect(html).not.toContain("![");
+    expect(html).not.toContain("](images/");
+    expect(html).toContain("（图一）");
+    expect(formatXArticleBodyOnly(project)).not.toContain("![");
+  });
+
+  it("rejects short drafts and template placeholders", () => {
+    const short = createSampleProject();
+    short.articleStatus = "draft";
+    const shortReport = runPublishChecks(short);
+    expect(shortReport.ready).toBe(false);
+    expect(shortReport.items.find((item) => item.id === "body-completeness")?.passed).toBe(
+      false
+    );
+
+    const templated = createSampleProject();
+    const scaffold = buildAutoFilledDraft(templated);
+    templated.intro = scaffold.intro;
+    templated.activeTitle = scaffold.activeTitle;
+    templated.sections = scaffold.sections.map((section, index) => ({
+      ...templated.sections[0],
+      id: `sec-${index}`,
+      heading: section.heading,
+      content: section.content.repeat(40),
+    }));
+    templated.cta = scaffold.cta;
+    templated.articleStatus = "placeholder";
+    expect(isPlaceholderDraft(templated)).toBe(true);
+    const templateReport = runPublishChecks(templated);
+    expect(templateReport.ready).toBe(false);
+    expect(templateReport.items.find((item) => item.id === "not-placeholder")?.passed).toBe(
+      false
+    );
+
+    const oversized = asLongDraft(createSampleProject());
+    oversized.activeTitle = "标".repeat(X_ARTICLE_LIMITS.titleMax + 1);
+    expect(runPublishChecks(oversized).items.find((item) => item.id === "x-title-limit")?.passed).toBe(
+      false
+    );
   });
 });

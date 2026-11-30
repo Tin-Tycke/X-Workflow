@@ -231,6 +231,8 @@ export interface ArticleProject {
   intro: string;
   sections: ArticleSection[];
   cta: string;
+  /** placeholder = local scaffold, not a finished article. draft = parsed or API-written. */
+  articleStatus?: "placeholder" | "draft";
   firstReplyLinks: string[];
   bodyImages?: BodyImageItem[];
   cover: CoverConfig;
