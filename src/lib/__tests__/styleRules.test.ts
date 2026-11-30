@@ -25,12 +25,21 @@ describe("voice rules & anti-AI-slop linter", () => {
     const warnings = checkVoiceViolations(
       "不得不说 OpenAI · 新模型很强，你怎么看？评论区聊聊"
     );
-    expect(warnings.length).toBe(3);
     expect(warnings.map((w) => w.rule)).toEqual([
       "禁用间隔号",
       "禁止铺垫表态",
       "结尾收束规范",
+      "中文套话",
     ]);
+    expect(checkVoiceViolations("这篇只是赋能一下。").map((item) => item.rule)).toContain(
+      "中文用词提示"
+    );
+    expect(checkVoiceViolations("这篇只是赋能一下。").map((item) => item.rule)).not.toContain(
+      "中文套话"
+    );
+    expect(
+      checkVoiceViolations("据悉先说人话，你怎么看。").map((item) => item.rule)
+    ).toContain("中文套话");
 
     expect(
       checkVoiceViolations("这件事严重在入口被操作系统直接接管 第三方工具活不下去")

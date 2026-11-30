@@ -46,6 +46,7 @@ export function StepExport() {
     setCta,
     updateSection,
     convertProjectScript,
+    setTargetAudience,
     applyGeneratedDraft,
     setStep,
   } = useWorkflowStore();
@@ -136,6 +137,7 @@ export function StepExport() {
             model: currentProvider.model,
           },
           voiceRules: author.voiceRules,
+          targetAudience: targetLanguage,
           articlePayload: {
             activeTitle: project.activeTitle,
             intro: project.intro,
@@ -156,6 +158,7 @@ export function StepExport() {
         setLocalizeNotice(data.error || "跨区转换失败");
         return;
       }
+      setTargetAudience(targetLanguage);
       applyGeneratedDraft(data.localized);
       setStep(4);
       setLocalizeNotice(

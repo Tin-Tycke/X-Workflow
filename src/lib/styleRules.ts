@@ -70,6 +70,18 @@ export function sanitizeVoiceText(text: string): string {
     .trim();
 }
 
+export function countChineseAiCluster(section: string): number {
+  let hits = 0;
+  if (/据悉|日前|记者获悉|官方消息称|某公司于/.test(section)) hits += 1;
+  if (/先说人话|我把话说满|不得不说/.test(section)) hits += 1;
+  if (/总而言之|综上所述/.test(section)) hits += 1;
+  if (/你怎么看|评论区聊聊|欢迎留言|欢迎讨论/.test(section)) hits += 1;
+  if (/我打算/.test(section)) hits += 1;
+  if (/赋能|打造闭环|一文读懂|深度剖析|全面解读/.test(section)) hits += 1;
+  if (section.includes("·")) hits += 1;
+  return hits;
+}
+
 export function countEnglishAiCluster(section: string): number {
   let hits = 0;
   if (/it(?:'|’)s not\b[^.]{0,80}\bit(?:'|’)s\b/i.test(section) || /isn(?:'|’)t just\b/i.test(section)) {
@@ -105,7 +117,7 @@ export function checkVoiceViolations(text: string): VoiceLintWarning[] {
       detail: "正文包含间隔号「·」，建议替换为空格",
     });
   }
-  if (/(先说人话|我把话说满|不得不说|值得注意的是|总而言之)/.test(text)) {
+  if (/(先说人话|我把话说满|不得不说|值得注意的是|总而言之|据悉|日前|记者获悉|官方消息称)/.test(text)) {
     warnings.push({
       rule: "禁止铺垫表态",
       detail: "检测到套话或铺垫开场，建议删除直接给判断",
@@ -122,8 +134,21 @@ export function checkVoiceViolations(text: string): VoiceLintWarning[] {
     });
   }
   const sections = text.split(/\n\s*\n/).map((block) => block.trim()).filter(Boolean);
-  const clusters = (sections.length > 0 ? sections : [text]).map(countEnglishAiCluster);
-  const worst = Math.max(0, ...clusters);
+  const blocks = sections.length > 0 ? sections : [text];
+  const englishWorst = Math.max(0, ...blocks.map(countEnglishAiCluster));
+  const chineseWorst = Math.max(0, ...blocks.map(countChineseAiCluster));
+  const worst = englishWorst;
+  if (chineseWorst >= 3) {
+    warnings.push({
+      rule: "中文套话",
+      detail: "同一段里凑满 3 个中文套话特征，需要重写这一段",
+    });
+  } else if (chineseWorst > 0) {
+    warnings.push({
+      rule: "中文用词提示",
+      detail: "出现单个中文套话，先改这一处，未到整段失败",
+    });
+  }
   if (worst >= 3) {
     warnings.push({
       rule: "英文套话",

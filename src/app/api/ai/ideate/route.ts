@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { REWRITE_PARAGRAPH_EN, REWRITE_PARAGRAPH_ZH } from "@/lib/promptPacks";
 import { voiceRulesForAudience } from "@/lib/research";
+import { scriptRuleFor } from "@/lib/promptPacks";
 import { SYSTEM_PROMPT_EN, SYSTEM_PROMPT_ZH, sanitizeVoiceText } from "@/lib/styleRules";
 import type { ProviderConfig } from "@/types/workflow";
 
@@ -356,36 +357,64 @@ export async function POST(request: Request) {
     }
 
     if (body.task === "localize-article" && body.articlePayload) {
-      const targetDesc =
-        body.targetLanguage === "en"
-          ? "an idiomatic English X Article: object plus a falsifiable claim in the title, a first sentence that is the problem or result, 900 to 1600 words, evidence immediately after non-obvious claims, and a close that is a reusable takeaway or one action for today. A question is not the preferred ending. No AI cadence cluster and no comment-bait."
-          : body.targetLanguage === "zh-TW"
-          ? "地道繁體中文（符合台灣/香港科技圈常用術語與閱讀習慣，禁用間隔號「·」）"
-          : "地道简体中文（干练短句，禁用间隔号「·」）";
+      const toEnglish = body.targetLanguage === "en";
+      const chineseAudience = body.targetLanguage === "zh-TW" ? "zh-TW" : "zh-CN";
+      const audienceRules = voiceRulesForAudience(
+        toEnglish ? "en" : chineseAudience,
+        body.voiceRules || ""
+      );
+      const scriptRule = toEnglish ? "" : scriptRuleFor(chineseAudience);
+      const stripped = {
+        activeTitle: body.articlePayload.activeTitle,
+        intro: body.articlePayload.intro,
+        sections: body.articlePayload.sections.map((section) => ({
+          heading: section.heading,
+          content: section.content,
+          imageCaption: section.imageCaption,
+        })),
+        cta: body.articlePayload.cta,
+      };
+      const targetDesc = toEnglish
+        ? "an idiomatic English X Article, 900 to 1600 English words. Add a Simplified Chinese zhGloss for every paragraph. Do not publish the gloss."
+        : body.targetLanguage === "zh-TW"
+        ? "地道繁體中文，1500 到 2500 字。不要生成中文概要，也不要把原英文稿的 zhGloss 拼进正文。"
+        : "地道简体中文，1500 到 2500 字。不要生成中文概要，也不要把原英文稿的 zhGloss 拼进正文。";
 
       const prompt = [
         `请将以下文章完整改写/转换为：${targetDesc}。`,
-        `保持原观点锋利度与信息密度，不要加铺垫和互动式结尾。`,
+        `口吻：`,
+        audienceRules,
+        `收束用可带走的结论或今天能做的一步，不要求评论。来源 0 到 3 条，不要编链接。`,
         "",
-        JSON.stringify(body.articlePayload),
+        JSON.stringify(stripped),
         "",
-        `严格只返回同结构 JSON：{"activeTitle":"...","intro":"...","sections":[{"heading":"...","content":"...","imageCaption":"..."}],"cta":"..."}`,
+        toEnglish
+          ? `严格只返回 JSON：{"activeTitle":"...","titleZhGloss":"...","intro":"...","introZhGloss":"...","sections":[{"heading":"...","headingZhGloss":"...","paragraphs":[{"id":"p-s1-1","text":"...","zhGloss":"..."}],"imageCaption":"..."}],"cta":"...","ctaZhGloss":"..."}`
+          : `严格只返回 JSON：{"activeTitle":"...","intro":"...","sections":[{"heading":"...","paragraphs":[{"id":"p-s1-1","text":"..."}],"imageCaption":"..."}],"cta":"..."}。不要输出 zhGloss，不要把原概要写进 text。`,
       ].join("\n");
 
       const raw = await callModel(
         body.provider,
-        `你是跨语区 X 爆款改写编辑。${rules}`,
+        toEnglish
+          ? `${SYSTEM_PROMPT_EN}\n\n${audienceRules}`
+          : `${SYSTEM_PROMPT_ZH}\n\n${scriptRule}\n\n${audienceRules}`,
         prompt
       );
       const parsed = extractJson(raw) as {
         activeTitle?: string;
+        titleZhGloss?: string;
         intro?: string;
+        introZhGloss?: string;
         sections?: Array<{
-          heading: string;
-          content: string;
+          heading?: string;
+          headingZhGloss?: string;
+          content?: string;
+          zhGloss?: string;
           imageCaption?: string;
+          paragraphs?: Array<{ id?: string; text?: string; en?: string; zhGloss?: string }>;
         }>;
         cta?: string;
+        ctaZhGloss?: string;
       } | null;
 
       if (!parsed?.activeTitle) {
@@ -399,15 +428,38 @@ export async function POST(request: Request) {
         localized: {
           titleCandidates: [sanitizeVoiceText(parsed.activeTitle)],
           activeTitle: sanitizeVoiceText(parsed.activeTitle),
+          titleZhGloss: toEnglish ? parsed.titleZhGloss?.trim() || undefined : undefined,
           intro: sanitizeVoiceText(parsed.intro || ""),
-          sections: (parsed.sections ?? []).map((s) => ({
-            heading: sanitizeVoiceText(s.heading || ""),
-            content: sanitizeVoiceText(s.content || ""),
-            imageCaption: s.imageCaption
-              ? sanitizeVoiceText(s.imageCaption)
-              : undefined,
-          })),
+          introZhGloss: toEnglish ? parsed.introZhGloss?.trim() || undefined : undefined,
+          sections: (parsed.sections ?? []).map((section, index) => {
+            const sourceRows =
+              section.paragraphs && section.paragraphs.length > 0
+                ? section.paragraphs
+                : [{ text: section.content || "", zhGloss: section.zhGloss }];
+            const paragraphs = sourceRows
+              .map((row, rowIndex) => {
+                const text = sanitizeVoiceText(row.text || row.en || "");
+                if (!text) return null;
+                return {
+                  id: row.id || `p-s${index + 1}-${rowIndex + 1}`,
+                  text,
+                  zhGloss: toEnglish ? row.zhGloss?.trim() || undefined : undefined,
+                };
+              })
+              .filter((row): row is { id: string; text: string; zhGloss: string | undefined } => Boolean(row));
+            return {
+              heading: sanitizeVoiceText(section.heading || ""),
+              headingZhGloss: toEnglish ? section.headingZhGloss?.trim() || undefined : undefined,
+              content: paragraphs.map((row) => row.text).join("\n\n"),
+              imageCaption: section.imageCaption ? sanitizeVoiceText(section.imageCaption) : undefined,
+              zhGloss: toEnglish
+                ? paragraphs.map((row) => row.zhGloss).filter(Boolean).join("\n") || undefined
+                : undefined,
+              paragraphs,
+            };
+          }),
           cta: sanitizeVoiceText(parsed.cta || ""),
+          ctaZhGloss: toEnglish ? parsed.ctaZhGloss?.trim() || undefined : undefined,
         },
       });
     }

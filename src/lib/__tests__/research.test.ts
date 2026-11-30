@@ -9,6 +9,7 @@ import {
   buildDefaultFormatSuggestions,
   alignDraftSources,
   buildDraftPrompt,
+  stripAuthorGloss,
   buildIntelPrompt,
   buildQueryTopic,
   buildTopicRefinements,
@@ -23,6 +24,7 @@ import {
   parseIntelFromAIResponse,
   parseRssItems,
 } from "@/lib/research";
+import { REWRITE_PARAGRAPH_EN, REWRITE_PARAGRAPH_ZH } from "@/lib/promptPacks";
 import { createSampleProject } from "@/lib/templates";
 import { DEFAULT_AUTHOR } from "@/store/useSettingsStore";
 
@@ -84,6 +86,15 @@ describe("research, ranked Chinese summaries, and 4-type angle helpers", () => {
     const project = createSampleProject();
     const prompt = buildDraftPrompt({ project, author: DEFAULT_AUTHOR });
     expect(prompt).toContain("1500 到 2500 字");
+    expect(prompt).toContain("0 到 3");
+    expect(prompt).toContain("【强制输出语言】");
+    expect(prompt).not.toContain("你正在代笔一位");
+    expect(prompt).not.toContain("900 到 1600");
+    const traditional = createSampleProject();
+    traditional.targetAudience = "zh-TW";
+    expect(buildDraftPrompt({ project: traditional, author: DEFAULT_AUTHOR })).toContain(
+      "強制輸出語言"
+    );
     expect(prompt).toContain("禁用间隔号");
 
     const english = createSampleProject();
@@ -109,6 +120,9 @@ describe("research, ranked Chinese summaries, and 4-type angle helpers", () => {
     expect(englishPrompt).not.toContain("代笔一位");
     expect(englishPrompt).not.toContain("1500 到 2500 字");
     expect(englishPrompt).toContain("https://www.reuters.com/technology/nvidia-pause");
+    expect(REWRITE_PARAGRAPH_ZH).toContain("不要再输出 zhGloss");
+    expect(REWRITE_PARAGRAPH_ZH).not.toContain('"zhGloss"');
+    expect(REWRITE_PARAGRAPH_EN).toContain("zhGloss");
 
     const raw = JSON.stringify({
       titleCandidates: ["OpenAI · 新动向"],
@@ -158,6 +172,32 @@ describe("research, ranked Chinese summaries, and 4-type angle helpers", () => {
     });
     expect(p).toContain("正方支持观点");
     expect(p).toContain("反方质疑");
+  });
+
+  it("stores Chinese paragraphs as text and drops a stray gloss", () => {
+    const parsed = parseDraftFromAIResponse(
+      JSON.stringify({
+        titleCandidates: ["入口被系统拿走之后工具就没位置了"],
+        activeTitle: "入口被系统拿走之后工具就没位置了",
+        intro: { paragraphs: [{ id: "p-intro-1", text: "判断先说完。" }] },
+        sections: [
+          { heading: "主张一", paragraphs: [{ id: "p-s1-1", text: "第一段。", zhGloss: "不该出现" }] },
+          { heading: "主张二", paragraphs: [{ id: "p-s2-1", text: "第二段。" }] },
+          { heading: "主张三", paragraphs: [{ id: "p-s3-1", text: "第三段。" }] },
+        ],
+        cta: { paragraphs: [{ id: "p-cta-1", text: "今天先核对那一页。" }] },
+        coverTitle: "短封面",
+      })
+    );
+    if (!parsed.ok) throw new Error(parsed.reason);
+    expect(parsed.draft.activeTitle).toBe("入口被系统拿走之后工具就没位置了");
+    expect(parsed.draft.activeTitle).not.toBe("短封面");
+    expect(parsed.draft.sections[1].paragraphs?.[0].zhGloss).toBeUndefined();
+    expect(parsed.draft.sections[0].content).toBe("第一段。");
+    const stripped = stripAuthorGloss(parsed.draft);
+    expect(JSON.stringify(stripped)).not.toContain("不该出现");
+    expect(stripped.sections[0].paragraphs?.[0].text).toBe("第一段。");
+    expect(stripped.sections[0].paragraphs?.[0].zhGloss).toBeUndefined();
   });
 
   it("auto-fills Chinese title candidates, intro, and populated sections from English topic + intel", () => {

@@ -32,6 +32,22 @@ describe("Zustand stores", () => {
     expect(useSettingsStore.getState().providers.grok.model).toBe("grok-3");
   });
 
+  it("keeps the finished title when a model also returns a short cover title", () => {
+    useWorkflowStore.getState().applyGeneratedDraft({
+      titleCandidates: ["The full finished title that must stay"],
+      activeTitle: "The full finished title that must stay",
+      intro: "The result comes first.",
+      sections: [{ heading: "Claim", content: "Evidence sits next to the claim." }],
+      cta: "Check the source before you switch.",
+      coverTitle: "Short cover",
+      coverSubtitle: "A stake, not an instruction",
+    });
+    const project = useWorkflowStore.getState().project;
+    expect(project.activeTitle).toBe("The full finished title that must stay");
+    expect(project.cover.title).toBe("The full finished title that must stay");
+    expect(project.cover.title).not.toBe("Short cover");
+  });
+
   it("manages workflow steps, sections, and blank project creation", () => {
     const wf = useWorkflowStore.getState();
     expect(wf.currentStep).toBe(1);
