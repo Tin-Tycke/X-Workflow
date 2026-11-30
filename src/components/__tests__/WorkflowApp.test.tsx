@@ -161,7 +161,7 @@ describe("WorkflowApp full 7-upgrade experience", () => {
 
     // Point 6: Step 3 streamlined 5:2 cover studio (6 typography layouts + collapsible extras)
     fireEvent.click(screen.getByText("配图"));
-    expect(screen.getByRole("button", { name: "生成配图" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "一键生图" })).toBeInTheDocument();
     fireEvent.click(screen.getByText("微调封面"));
     expect(screen.getByText("双色大字+五色药丸")).toBeInTheDocument();
     expect(screen.getByText("纯白极简+描边标签")).toBeInTheDocument();

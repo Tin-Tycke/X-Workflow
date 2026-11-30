@@ -28,6 +28,11 @@ function asLongDraft(project: ArticleProject): ArticleProject {
     content: sentence.repeat(30),
   }));
   project.cta = "格局已经改写。";
+  project.cover = {
+    ...project.cover,
+    title: project.activeTitle,
+    dataUrl: "data:image/png;base64,iVBORw0KGgo=",
+  };
   return project;
 }
 
@@ -36,7 +41,7 @@ describe("social_publishing pre-flight checks", () => {
     const project = asLongDraft(createSampleProject());
     const report = runPublishChecks(project);
     expect(report.ready).toBe(true);
-    expect(report.totalCount).toBe(11);
+    expect(report.totalCount).toBe(12);
     expect(formatXPostBody(project)).toContain(project.activeTitle);
 
     const html = formatXArticleHtml(project);
@@ -242,8 +247,9 @@ describe("social_publishing pre-flight checks", () => {
     project.cta = "Delivered compute is the scarce thing.";
     project.cover = {
       ...project.cover,
-      title: "Shipments paused",
+      title: "Nvidia's pause is a supply story",
       subtitle: "Compute got harder to buy",
+      dataUrl: "data:image/png;base64,iVBORw0KGgo=",
     };
     expect(countArticleWords(project)).toBeGreaterThanOrEqual(900);
     expect(runPublishChecks(project).items.find((item) => item.id === "en-citations")?.passed).toBe(

@@ -117,20 +117,24 @@ export async function attachSourceImages(
 }
 
 export function writeCoverDataUrl(project: ArticleProject): string {
+  const title = project.activeTitle.trim();
+  const previous = project.cover.dataUrl;
   const dataUrl = renderCoverDataUrl({
-    title: project.cover.title || project.activeTitle,
+    title,
     subtitle: project.cover.subtitle,
     badge: project.cover.badge,
   });
   if (!dataUrl) {
-    return "当前环境没能画出 5:2 封面，可到视觉步骤再导出。";
+    return "底图已拿到，但 5:2 合成失败，未写入发布封面。请留在封面页重试，或换一套模板。";
   }
   useWorkflowStore.getState().updateCover({
     dataUrl,
-    title: project.cover.title || project.activeTitle,
+    title,
     subtitle: project.cover.subtitle,
   });
-  return "已生成 5:2 封面。";
+  return previous && previous === dataUrl
+    ? "已生成 5:2 封面，标题为成稿主标题。"
+    : "已用通用模板生成 1500×600 封面，标题为成稿主标题。";
 }
 
 export async function gatherPublicIntel(

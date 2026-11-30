@@ -87,6 +87,14 @@ export function buildXExtensionPayload(
   coverDataUrl?: string;
   firstReplyLinks: string[];
   bodyImages: XExtensionBodyImage[];
+  images: Array<{
+    order: number;
+    marker: string;
+    fileName: string;
+    dataUrl: string;
+    caption: string;
+    sectionId: string;
+  }>;
   autoFilled: false;
 } {
   const bodyImages: XExtensionBodyImage[] = [];
@@ -103,9 +111,17 @@ export function buildXExtensionPayload(
     title: project.activeTitle.trim(),
     bodyHtml,
     bodyPlain,
-    coverDataUrl: project.cover.dataUrl || project.cover.aiBgDataUrl,
+    coverDataUrl: project.cover.dataUrl,
     firstReplyLinks: project.firstReplyLinks ?? [],
     bodyImages,
+    images: bodyImages.map((image, index) => ({
+      order: index + 1,
+      marker: image.marker,
+      fileName: image.filename,
+      dataUrl: image.dataUrl,
+      caption: project.sections.find((section) => section.imageDataUrl === image.dataUrl)?.imageCaption || "",
+      sectionId: project.sections.find((section) => section.imageDataUrl === image.dataUrl)?.id || "",
+    })),
     autoFilled: false,
   };
 }
@@ -365,7 +381,11 @@ export function formatXPostBody(project: ArticleProject): string {
     const lines = [sec.heading.trim(), replaced.text].filter(Boolean);
     if (sec.imageDataUrl && replaced.replaced === 0) {
       figCounter += 1;
-      lines.push(formatFigureMarker(figCounter, audience));
+      const marker = formatFigureMarker(figCounter, audience);
+      const caption = isCaptionSemanticallyComplete(sec.imageCaption).ok
+        ? sec.imageCaption!.trim()
+        : "";
+      lines.push(caption ? `${marker} ${caption}` : marker);
     }
     const block = lines.join("\n");
     if (block) parts.push(block);
@@ -397,11 +417,19 @@ export function formatXArticleBodyOnly(project: ArticleProject): string {
       parts.push(replaced.text);
       if (sec.imageDataUrl && replaced.replaced === 0) {
         figCounter += 1;
-        parts.push(formatFigureMarker(figCounter, audience));
+        const marker = formatFigureMarker(figCounter, audience);
+        const caption = isCaptionSemanticallyComplete(sec.imageCaption).ok
+          ? sec.imageCaption!.trim()
+          : "";
+        parts.push(caption ? `${marker} ${caption}` : marker);
       }
     } else if (sec.imageDataUrl) {
       figCounter += 1;
-      parts.push(formatFigureMarker(figCounter, audience));
+      const marker = formatFigureMarker(figCounter, audience);
+      const caption = isCaptionSemanticallyComplete(sec.imageCaption).ok
+        ? sec.imageCaption!.trim()
+        : "";
+      parts.push(caption ? `${marker} ${caption}` : marker);
     }
   }
   if (project.cta.trim()) {
@@ -450,7 +478,11 @@ export function formatXArticleHtml(project: ArticleProject): string {
     const replacedCount = sec.content.trim() ? pushParagraphs(sec.content) : 0;
     if (sec.imageDataUrl && replacedCount === 0) {
       figCounter += 1;
-      blocks.push(`<p>${escapeHtml(formatFigureMarker(figCounter, audience))}</p>`);
+      const marker = formatFigureMarker(figCounter, audience);
+      const caption = isCaptionSemanticallyComplete(sec.imageCaption).ok
+        ? ` ${sec.imageCaption!.trim()}`
+        : "";
+      blocks.push(`<p>${escapeHtml(`${marker}${caption}`)}</p>`);
     }
   }
 
@@ -501,6 +533,49 @@ export function isCaptionComplete(caption?: string): {
   return { ok: true };
 }
 
+const PLACEHOLDER_CAPTION =
+  /请填写说明|证据图\s*\d+|建议配|建议截取|^原文配图$|^配图$|^截图$|placeholder|caption here/i;
+
+export function isCaptionSemanticallyComplete(caption?: string): {
+  ok: boolean;
+  reason?: string;
+} {
+  const base = isCaptionComplete(caption);
+  if (!base.ok) return base;
+  const text = (caption ?? "").trim();
+  if (PLACEHOLDER_CAPTION.test(text) || /^\d+\.(png|jpe?g|webp)$/i.test(text)) {
+    return { ok: false, reason: "图注是占位说明" };
+  }
+  const hasWhat = text.length >= 12;
+  const hasClaim = /用来支撑|对应|说明|支撑|supporting|shows that/i.test(text);
+  if (!hasWhat) return { ok: false, reason: "图注没有说明图里是什么" };
+  if (!hasClaim) return { ok: false, reason: "图注没有说明支撑哪条判断" };
+  return { ok: true };
+}
+
+export function buildCompleteCaption(input: {
+  audience?: ArticleProject["targetAudience"];
+  what: string;
+  claim: string;
+  sourceTitle?: string;
+  manual?: boolean;
+}): string | null {
+  const what = input.what.trim();
+  const claim = input.claim.trim();
+  if (what.length < 4 || claim.length < 4) return null;
+  const source = input.manual
+    ? input.audience === "en"
+      ? "screenshot from this piece"
+      : "本文实测截图"
+    : (input.sourceTitle || "").trim();
+  if (!source) return null;
+  const text =
+    input.audience === "en"
+      ? `${what}, supporting “${claim}”. Source: ${source}`
+      : `${what}，用来支撑「${claim}」。来源：${source}`;
+  return isCaptionSemanticallyComplete(text).ok ? text : null;
+}
+
 export function runPublishChecks(project: ArticleProject): PublishCheckReport {
   const body = formatXPostBody(project);
   const charCount = countArticleChars(project);
@@ -538,9 +613,14 @@ export function runPublishChecks(project: ArticleProject): PublishCheckReport {
   const irrelevantImageSections: string[] = [];
 
   project.sections.forEach((sec, idx) => {
-    if (!sec.imageDataUrl) return;
     const secLabel = `第 ${idx + 1} 节`;
-    const capCheck = isCaptionComplete(sec.imageCaption);
+    if (!sec.imageDataUrl) {
+      if (sec.imageCaption && PLACEHOLDER_CAPTION.test(sec.imageCaption)) {
+        badCaptionSections.push(`${secLabel}（无图却留着占位图注）`);
+      }
+      return;
+    }
+    const capCheck = isCaptionSemanticallyComplete(sec.imageCaption);
     if (!capCheck.ok) {
       badCaptionSections.push(`${secLabel}（${capCheck.reason}）`);
     }
@@ -659,8 +739,22 @@ export function runPublishChecks(project: ArticleProject): PublishCheckReport {
         : `配图 ${imageCount} 张，超过 X Articles 的 ${X_ARTICLE_LIMITS.imageMax} 张上限`,
     },
     {
+      id: "cover-ready",
+      label: "5:2 封面已按成稿标题合成",
+      passed:
+        Boolean(project.cover.dataUrl?.startsWith("data:image/png")) &&
+        project.cover.title.trim() === (project.activeTitle || "").trim() &&
+        Boolean(project.activeTitle.trim()),
+      severity: "error",
+      detail:
+        project.cover.dataUrl?.startsWith("data:image/png") &&
+        project.cover.title.trim() === (project.activeTitle || "").trim()
+          ? "通过 封面是成稿标题的 5:2 合成图"
+          : "尚未生成与成稿标题一致的 5:2 封面，请先点一键生图。",
+    },
+    {
       id: "image-caption-complete",
-      label: "每张配图图注完整（不截断）",
+      label: "每张配图图注完整（图意和判断）",
       passed: badCaptionSections.length === 0,
       severity: "error",
       detail:

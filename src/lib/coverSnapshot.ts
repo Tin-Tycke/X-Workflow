@@ -1,3 +1,5 @@
+import { planCoverTitleLines } from "@/lib/coverCompose";
+
 export function renderCoverDataUrl(input: {
   title: string;
   subtitle?: string;
@@ -18,28 +20,11 @@ export function renderCoverDataUrl(input: {
     ctx.fillStyle = "#c7d2fe";
     ctx.font = "600 22px sans-serif";
     ctx.fillText((input.badge || "X-WORKFLOW").slice(0, 24), 96, 140);
-    const title = input.title || "未命名";
-    let size = title.length > 42 ? 40 : title.length > 24 ? 52 : 64;
+    const plan = planCoverTitleLines(input.title || "未命名");
     ctx.fillStyle = "#ffffff";
-    ctx.font = `700 ${size}px sans-serif`;
-    const lines: string[] = [];
-    let line = "";
-    for (const char of title) {
-      const next = line + char;
-      if (ctx.measureText(next).width > 1280 && line) {
-        lines.push(line);
-        line = char;
-      } else {
-        line = next;
-      }
-    }
-    if (line) lines.push(line);
-    while (lines.length > 4 && size > 32) {
-      size -= 4;
-      ctx.font = `700 ${size}px sans-serif`;
-    }
-    lines.slice(0, 4).forEach((row, index) => {
-      ctx.fillText(row, 96, 220 + index * (size + 8));
+    ctx.font = `700 ${plan.fontSize}px sans-serif`;
+    plan.lines.forEach((row, index) => {
+      ctx.fillText(row, 96, 200 + index * (plan.fontSize + 8));
     });
     ctx.fillStyle = "#e4e4e7";
     ctx.font = "400 28px sans-serif";

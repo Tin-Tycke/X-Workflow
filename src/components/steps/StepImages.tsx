@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ImageIcon, Loader2 } from "lucide-react";
-import { attachSourceImages, writeCoverDataUrl } from "@/lib/articleHandoff";
+import { autoVisualPack, type SectionVisualReport } from "@/lib/autoVisualPack";
 import { StepVisual } from "@/components/steps/StepVisual";
 import { useWorkflowStore } from "@/store/useWorkflowStore";
 
@@ -11,27 +11,24 @@ interface StepImagesProps {
 }
 
 export function StepImages({ onOpenSettings }: StepImagesProps) {
-  const { project, updateSection, setHandoffNotice, setStep } = useWorkflowStore();
+  const { project, setHandoffNotice, setStep } = useWorkflowStore();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [reports, setReports] = useState<SectionVisualReport[]>([]);
 
   const generate = async () => {
     setBusy(true);
-    const imageNotice = await attachSourceImages(
-      useWorkflowStore.getState().project,
-      updateSection
-    );
-    const coverNotice = writeCoverDataUrl(useWorkflowStore.getState().project);
-    const text = `${imageNotice} ${coverNotice}`;
-    setNotice(text);
-    setHandoffNotice(text);
+    const result = await autoVisualPack();
+    setNotice(result.summary);
+    setReports(result.reports);
+    setHandoffNotice(result.summary);
     setBusy(false);
   };
 
   return (
     <div className="space-y-6">
       <div className="space-y-1">
-        <h2 className="text-lg font-semibold text-zinc-900">生成配图</h2>
+        <h2 className="text-lg font-semibold text-zinc-900">一键生图</h2>
         <p className="text-xs text-zinc-500">
           只挂和正文对得上、图注完整的图。对不上就留空，并说明原因。
         </p>
@@ -43,7 +40,7 @@ export function StepImages({ onOpenSettings }: StepImagesProps) {
         className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 px-4 py-2 text-xs font-medium text-white disabled:opacity-50"
       >
         {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ImageIcon className="h-3.5 w-3.5" />}
-        生成配图
+        一键生图
       </button>
       {notice && (
         <p className="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-700">
@@ -51,16 +48,17 @@ export function StepImages({ onOpenSettings }: StepImagesProps) {
         </p>
       )}
       <ul className="space-y-2 text-xs text-zinc-600">
-        {project.sections.map((section, index) => (
-          <li key={section.id} className="rounded-lg border border-zinc-200 px-3 py-2">
-            <span className="font-medium text-zinc-800">
-              {section.heading || `第 ${index + 1} 节`}
-            </span>
-            {section.imageDataUrl ? (
-              <span> · 已配图：{section.imageCaption || "图注待补"}</span>
-            ) : (
-              <span> · 已留空。没有对题且图注完整的图，不会拿别的图凑。</span>
-            )}
+        {(reports.length > 0 ? reports : project.sections.map((section) => ({
+          sectionId: section.id,
+          heading: section.heading,
+          status: section.imageDataUrl ? "attached" as const : "empty" as const,
+          reason: section.imageDataUrl
+            ? section.imageCaption || ""
+            : "已留空。没有对题且图注完整的图，不会拿别的图凑。",
+        }))).map((item) => (
+          <li key={item.sectionId} className="rounded-lg border border-zinc-200 px-3 py-2">
+            <span className="font-medium text-zinc-800">{item.heading || "未命名小节"}</span>
+            <span> · {item.status === "empty" ? item.reason : `已配图：${item.reason}`}</span>
           </li>
         ))}
       </ul>
