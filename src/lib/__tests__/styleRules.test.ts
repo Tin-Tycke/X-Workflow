@@ -48,6 +48,16 @@ describe("voice rules & anti-AI-slop linter", () => {
 
     const bait = checkVoiceViolations("What do you think? Follow me and RT the first tweet. Certainly!");
     expect(bait.map((warning) => warning.rule)).toContain("英文套话");
+    expect(bait.map((warning) => warning.rule)).toContain("结尾收束规范");
+
+    const vagueClose = checkVoiceViolations("Thoughts?");
+    expect(vagueClose.map((warning) => warning.rule)).toContain("结尾收束规范");
+    expect(vagueClose.map((warning) => warning.rule)).not.toContain("英文套话");
+
+    const tiedQuestion = checkVoiceViolations(
+      "Would you ship the patch that still fails the existing test?"
+    );
+    expect(tiedQuestion.map((warning) => warning.rule)).not.toContain("结尾收束规范");
 
     const cleaned = sanitizeVoiceText("Let's dive in. Gemini's toolchain change is the story.");
     expect(cleaned.toLowerCase()).not.toContain("dive in");

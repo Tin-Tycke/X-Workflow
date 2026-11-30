@@ -67,10 +67,11 @@ Structure
 - Blank line between paragraphs.
 
 Close
-- End with one of: a takeaway the reader can reuse, a precise question they can answer in a reply, or one action they can take today.
-- If the piece used data, point back to the primary file or the open question. One relevant soft CTA is allowed.
+- Prefer a reusable takeaway or one action the reader can take today. A question is not the preferred ending.
+- If a question is used at all, it must be tightly tied to the argument and answerable. Do not turn it into comment-bait, including a vague or engagement-farming question.
+- If the piece used data, point back to the primary file or the unresolved fact. One relevant soft CTA is allowed.
 - Do not recap the sections. Do not fade out. Do not close with a follow/RT funnel, "Let that sink in", "Read that again", "The journey starts now", "Only time will tell", "The future remains to be seen", "This is just the beginning", "I'm planning to…", or a slogan that adds no information.
-- A vague "What do you think?" is comment-bait. A specific question tied to the argument is allowed.
+- "What do you think?", "Thoughts?", and similar engagement questions are comment-bait. They fail the close.
 
 Images
 - Every Article needs a header image that is visibly about this topic.
@@ -86,7 +87,7 @@ Hard rules:
 3. First sentence: the problem, the result, the contradiction, or a scene that already contains the conflict. No throat-clearing.
 4. Anti-AI tells are a cluster: if three or more appear in the same section, rewrite that section (including "It's not X, it's Y", tidy three-item triads, "Here's the thing" / "Let's dive in" / "That's the real unlock", invented "most people", filler openers, and the banned diction in the voice rules).
 5. After any non-obvious claim, give evidence immediately. No "studies show" or "experts say" without a name and a working link. Mark estimates as estimates.
-6. Close on a reusable takeaway, a precise answerable question, or one action for today — not a recap, not a follow/RT funnel, not "Let that sink in".
+6. Close on a reusable takeaway or one action the reader can take today. A question is not the preferred ending. If you use one at all, it must be tightly tied to the argument and answerable — never a vague or engagement-farming question. Not a recap, not a follow/RT funnel, not "Let that sink in".
 7. Follow the voice rules in the user prompt exactly.
 8. Return only the JSON object requested in the user prompt. No FORMAT line, no markdown wrapper, no self-check appendix (the product linter handles checks).
 9. Chinese gloss fields (titleZhGloss, introZhGloss, zhGloss, ctaZhGloss) are for the author only. Brief Simplified Chinese summaries of the claim and key evidence — not a translation of the English, and not part of the published article.`;
@@ -145,10 +146,14 @@ export function checkVoiceViolations(text: string): VoiceLintWarning[] {
       detail: "检测到套话或铺垫开场，建议删除直接给判断",
     });
   }
-  if (/(评论区聊聊|你怎么看|欢迎留言|欢迎讨论|我打算)/.test(text)) {
+  if (
+    /(评论区聊聊|你怎么看|欢迎留言|欢迎讨论|我打算|what do you think\??|thoughts\?|agree or disagree|sound off|drop a comment|let me know (?:what you think|in the comments))/i.test(
+      text
+    )
+  ) {
     warnings.push({
       rule: "结尾收束规范",
-      detail: "结尾出现互动式提问或「我打算」表态，建议改为冷静结论收束",
+      detail: "结尾出现互动式提问或引流问句，请改成能带走的结论或今天能做的一步",
     });
   }
   const sections = text.split(/\n\s*\n/).map((block) => block.trim()).filter(Boolean);

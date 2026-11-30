@@ -601,7 +601,7 @@ ${input.rules}
 - 证据紧贴判断，不要只堆在文末。正文里要碰到最强反方意见并回答它，不要各打五十大板。
 - 产品或工具放在判断之后，不要一上来推销。
 - 新闻类留白、保住张力，不要写成电讯稿；方法/教程类写全。
-- 收束三选一：读者能带走的一句结论、一个能在回复里回答的具体问题、或今天能做的一步。用了数据就指回原始文件或未决问题。允许一个与正文相关的轻 CTA。禁止复述各节、关注/转发漏斗、Let that sink in、空口号，以及空洞的 What do you think。
+- 收束优先写读者能带走的一句结论，或今天能做的一步。提问不是首选结尾。如果一定要问，必须紧扣论点、读者答得出来，不能写成空洞或引流式提问。用了数据就指回原始文件或未决问题。允许一个与正文相关的轻 CTA。禁止复述各节、关注/转发漏斗、Let that sink in、空口号，以及 What do you think 这类互动诱饵。
 
 【篇幅】
 - 用英文单词计数，不要用汉字「字」。
@@ -636,7 +636,7 @@ coverSubtitle：6 到 12 个英文单词，补一句赌注或后果。
       "imageCaption": "which real screenshot, chart, or embed to use (no stock, no text cards)"
     }
   ],
-  "cta": "A reusable takeaway, a precise answerable question, or one action for today. No recap, no follow/RT funnel.",
+  "cta": "A reusable takeaway or one action for today. A question is not the preferred ending; if used, it must be tightly tied to the argument and answerable, never comment-bait. No recap, no follow/RT funnel.",
   "ctaZhGloss": "收束句的中文概要",
   "firstReplyLinks": ["all source links, also already cited next to the claims; collected here for the first reply"],
   "coverTitle": "3-7 word cover title",

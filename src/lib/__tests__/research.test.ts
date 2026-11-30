@@ -99,6 +99,9 @@ describe("research, ranked Chinese summaries, and 4-type angle helpers", () => {
     expect(englishPrompt).toContain("900 到 1600 个英文单词");
     expect(englishPrompt).toContain("titleZhGloss");
     expect(englishPrompt).toContain("Write only what you have verified");
+    expect(englishPrompt).toContain("提问不是首选结尾");
+    expect(englishPrompt).toContain("A question is not the preferred ending");
+    expect(englishPrompt).not.toContain("收束三选一");
     expect(englishPrompt).not.toContain("1500 到 2500 字");
     expect(englishPrompt).toContain("https://www.reuters.com/technology/nvidia-pause");
 

@@ -69,7 +69,7 @@ export async function POST(request: Request) {
           rules,
           `- Open on the result, the time, or the cost. No throat-clearing.`,
           `- Each section is about 180 to 280 English words: what to click, what to type, and what breaks.`,
-          `- Close with who should use it and one check they can do today. No follow/RT funnel.`,
+          `- Close with who should use it and one check they can do today. A question is not the preferred ending. No follow/RT funnel.`,
           `- Also return titleZhGloss, introZhGloss, sections[].zhGloss, and ctaZhGloss in brief Simplified Chinese. Those glosses stay off the published article.`,
           `- Return only this JSON:`,
           `{`,

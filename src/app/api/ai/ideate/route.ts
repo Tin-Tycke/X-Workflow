@@ -323,7 +323,7 @@ export async function POST(request: Request) {
     if (body.task === "localize-article" && body.articlePayload) {
       const targetDesc =
         body.targetLanguage === "en"
-          ? "an idiomatic English X Article: object plus a falsifiable claim in the title, a first sentence that is the problem or result, 900 to 1600 words, evidence immediately after non-obvious claims, and a close that is a takeaway, a precise question, or one action. No AI cadence cluster."
+          ? "an idiomatic English X Article: object plus a falsifiable claim in the title, a first sentence that is the problem or result, 900 to 1600 words, evidence immediately after non-obvious claims, and a close that is a reusable takeaway or one action for today. A question is not the preferred ending. No AI cadence cluster and no comment-bait."
           : body.targetLanguage === "zh-TW"
           ? "地道繁體中文（符合台灣/香港科技圈常用術語與閱讀習慣，禁用間隔號「·」）"
           : "地道简体中文（干练短句，禁用间隔号「·」）";
