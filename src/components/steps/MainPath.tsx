@@ -9,6 +9,7 @@ import {
   buildTopicRefinements,
   getDefaultHotTopics,
 } from "@/lib/research";
+import type { HotSourceItem } from "@/lib/hotSources";
 import { TARGET_AUDIENCES } from "@/lib/scriptConvert";
 import { useSettingsStore } from "@/store/useSettingsStore";
 import { useWorkflowStore } from "@/store/useWorkflowStore";
@@ -29,6 +30,7 @@ export function MainPath() {
     collabMode === "api" && validateProviderConfig(providers[activeProvider]).valid;
 
   const [topics, setTopics] = useState<HotTopic[]>(() => getDefaultHotTopics());
+  const [hotItems, setHotItems] = useState<HotSourceItem[]>([]);
   const [picked, setPicked] = useState<HotTopic | null>(null);
   const [refined, setRefined] = useState("");
   const [custom, setCustom] = useState("");
@@ -38,6 +40,15 @@ export function MainPath() {
   useEffect(() => {
     setTargetAudience("en");
     let cancelled = false;
+    fetch("/api/hot-sources")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { items?: HotSourceItem[] } | null) => {
+        if (cancelled || !data?.items?.length) return;
+        setHotItems(data.items.slice(0, 12));
+      })
+      .catch(() => {
+        // recommendations still come from the local list
+      });
     fetch("/api/trends?channel=english")
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { topics?: HotTopic[] } | null) => {
@@ -116,6 +127,76 @@ export function MainPath() {
           );
         })}
       </div>
+
+      <div className="space-y-2">
+        <div className="text-xs font-medium text-zinc-700">英文区快捷标签</div>
+        <div className="flex flex-wrap gap-1.5">
+          {[
+            "RH-Lean验证边界",
+            "超级智能是否到来",
+            "可粘贴Agent提示词",
+            "Agent做设计会露馅",
+            "证明可视化≠数学本身",
+          ].map((tag) => (
+            <button
+              key={tag}
+              type="button"
+              onClick={() => setCustom(tag)}
+              className="rounded-full border border-zinc-200 px-2.5 py-1 text-[11px] text-zinc-700"
+            >
+              {tag}
+            </button>
+          ))}
+          <span
+            title="先找得到高互动英文长文再跟，不要只追短讯"
+            className="rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] text-amber-800"
+          >
+            黄仁勋复职行情（谨慎，不追短讯）
+          </span>
+        </div>
+        <div className="text-xs text-zinc-500">中文区标签（主战场不在 X，只作选题依据）</div>
+        <div className="flex flex-wrap gap-1.5">
+          {["神舟返回与出舱细节", "黎曼猜想人类能否读懂", "A股融资保证金下调"].map((tag) => (
+            <button
+              key={tag}
+              type="button"
+              onClick={() => setCustom(tag)}
+              className="rounded-full border border-dashed border-zinc-300 px-2.5 py-1 text-[11px] text-zinc-500"
+            >
+              {tag}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {hotItems.length > 0 && !picked && (
+        <div className="space-y-2">
+          <div className="text-xs font-medium text-zinc-700">刚拉到的热榜（已裁成短字段）</div>
+          {hotItems.slice(0, 5).map((item) => (
+            <button
+              key={`${item.source}-${item.title}`}
+              type="button"
+              onClick={() => {
+                setPicked({
+                  id: item.url || item.title,
+                  title: item.title,
+                  zhSummary: item.tag || item.source,
+                  summary: item.source,
+                  recommendScore: 90,
+                  tag: item.tag || item.source,
+                  source: item.source,
+                  channel: "chinese",
+                  url: item.url,
+                });
+                setRefined(item.title);
+              }}
+              className="block w-full rounded-lg border border-zinc-100 px-3 py-2 text-left text-xs"
+            >
+              <span className="text-zinc-400">{item.source}</span> {item.title}
+            </button>
+          ))}
+        </div>
+      )}
 
       {!picked && (
         <div className="space-y-3">

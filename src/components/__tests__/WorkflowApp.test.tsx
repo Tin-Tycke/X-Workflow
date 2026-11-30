@@ -15,6 +15,8 @@ describe("WorkflowApp full 7-upgrade experience", () => {
   it("recommends a topic, refines it, and does not publish a template", () => {
     render(<WorkflowApp />);
     expect(screen.getByText("建议先写")).toBeInTheDocument();
+    expect(screen.getByText("RH-Lean验证边界")).toBeInTheDocument();
+    expect(screen.getByText("中文区标签（主战场不在 X，只作选题依据）")).toBeInTheDocument();
     expect(screen.getByText("面向英文区")).toBeInTheDocument();
     fireEvent.click(screen.getByText("面向英文区"));
     fireEvent.click(
