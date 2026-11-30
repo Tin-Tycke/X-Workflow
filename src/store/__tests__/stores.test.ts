@@ -56,6 +56,14 @@ describe("Zustand stores", () => {
       initialCount
     );
 
+    wf.beginArticleFromTopic("本地模型能不能日更长文");
+    const drafted = useWorkflowStore.getState();
+    expect(drafted.currentStep).toBe(2);
+    expect(drafted.project.topicKeyword).toBe("本地模型能不能日更长文");
+    expect(drafted.project.selectedHotTopic?.title).toBe("本地模型能不能日更长文");
+    expect(drafted.webPasteRequested).toBe(true);
+    expect(drafted.project.activeTitle).toContain("本地模型能不能日更长文");
+
     wf.createBlankProject("agent-review");
     const blank = useWorkflowStore.getState().project;
     expect(blank.mode).toBe("agent-review");

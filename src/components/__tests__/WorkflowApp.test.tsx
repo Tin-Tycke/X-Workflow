@@ -86,6 +86,45 @@ describe("WorkflowApp full 7-upgrade experience", () => {
     expect(screen.getAllByText("配图 / 脱敏").length).toBeGreaterThan(0);
   });
 
+  it("turns a typed topic into a draft and fills a labeled web-AI paste", () => {
+    render(<WorkflowApp />);
+    fireEvent.change(screen.getByPlaceholderText(/输入关键词搜热点/), {
+      target: { value: "Grok 4.5 对创作者写作流程的影响" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "就用这个选题写长文" }));
+
+    expect(useWorkflowStore.getState().currentStep).toBe(2);
+    expect(useWorkflowStore.getState().project.topicKeyword).toBe(
+      "Grok 4.5 对创作者写作流程的影响"
+    );
+    expect(useWorkflowStore.getState().project.activeTitle).toContain("Grok 4.5");
+    expect(screen.getByText("网页版 Prompt（可直接选中复制）")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByPlaceholderText(/粘贴 AI 生成的/), {
+      target: {
+        value: `标题：Grok 4.5 把写长文的步骤压到一次对话里
+备选标题：
+- 创作者不该再自己排结构了
+引言：模型变强之后，卡住创作者的不是没词，是没有判断。
+## 写作流程被压成一次对话
+判断仍然得自己下。
+结尾：模型能把结构写满，写不满判断。
+封面标题：写作流程被压扁
+封面副标题：判断还是得自己下`,
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "解析并填充全文" }));
+
+    const project = useWorkflowStore.getState().project;
+    expect(project.activeTitle).toBe("Grok 4.5 把写长文的步骤压到一次对话里");
+    expect(project.intro).toContain("没有判断");
+    expect(project.sections[0].heading).toBe("写作流程被压成一次对话");
+    expect(project.sections[0].content).not.toContain("封面标题");
+    expect(project.cta).toContain("写不满判断");
+    expect(project.cover.title).toBe("写作流程被压扁");
+    expect(project.cover.subtitle).toBe("判断还是得自己下");
+  });
+
   it("renders Step 3 multi-layout/font 5:2 cover and Step 4 X Articles local asset pack", () => {
     render(<WorkflowApp />);
 

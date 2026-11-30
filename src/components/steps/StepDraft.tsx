@@ -24,7 +24,7 @@ import {
   extractImagePlaceholders,
   formatEvidencePlaceholder,
 } from "@/lib/evidenceImages";
-import { validateProviderConfig } from "@/lib/providers";
+import { AI_PROVIDER_IDS, validateProviderConfig } from "@/lib/providers";
 import {
   countArticleChars,
   selectKeySourceLinks,
@@ -90,6 +90,8 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
   const [showPasteBox, setShowPasteBox] = useState(false);
   const [pasteText, setPasteText] = useState("");
   const [titleGlossMap, setTitleGlossMap] = useState<Record<string, string>>({});
+
+  const draftPrompt = buildDraftPrompt({ project, author });
 
   // Auto-fetch concise Chinese gloss for English main/candidate titles so user can verify direction at a glance
   useEffect(() => {
@@ -189,6 +191,20 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
       setGenerating(false);
     }
   };
+
+  useEffect(() => {
+    const state = useWorkflowStore.getState();
+    if (state.webPasteRequested) {
+      setShowPasteBox(true);
+      state.setWebPasteRequested(false);
+    }
+    if (state.pendingApiGenerate) {
+      state.setPendingApiGenerate(false);
+      if (isApiReady) void handleApiGenerate();
+    }
+    // Mount-only handoff from「就用这个选题写长文」.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleAutoFindImages = async () => {
     setFindingImages(true);
@@ -389,14 +405,14 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
   };
 
   const handleCopyPrompt = async () => {
-    const prompt = buildDraftPrompt({ project, author });
+    setShowPasteBox(true);
     try {
-      await navigator.clipboard.writeText(prompt);
+      await navigator.clipboard.writeText(draftPrompt);
       setCopiedPrompt(true);
-      setShowPasteBox(true);
       setTimeout(() => setCopiedPrompt(false), 2000);
     } catch {
       setCopiedPrompt(false);
+      setErrorMsg("浏览器没有写入剪贴板，下面的 Prompt 可以直接选中复制。");
     }
   };
 
@@ -434,7 +450,11 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
               AI 深度长文写稿台（当前约 {totalChars} 字）
             </div>
             <p className="text-xs text-zinc-500">
-              基于全面资料生成长文与多版标题 每段支持续写 加我的观点 换一版 截图脱敏
+              {isApiReady
+                ? "基于全面资料生成长文与多版标题 每段支持续写 加我的观点 换一版 截图脱敏"
+                : `没有 ${currentProvider.shortName} API Key。复制 Prompt 到网页版，再把全文贴回，标题、正文、结尾和封面会分开填好。当前约 ${totalChars} 字${
+                    totalChars < 800 ? "，还是提纲，贴回全文后才算可发布长文。" : "。"
+                  }`}
             </p>
           </div>
 
@@ -540,14 +560,38 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
 
         {showPasteBox && (
           <div className="space-y-2.5 rounded-xl border border-zinc-200 bg-white p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-medium text-zinc-800">
+                网页版 Prompt（可直接选中复制）
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {AI_PROVIDER_IDS.map((id) => (
+                  <a
+                    key={id}
+                    href={providers[id].webUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="rounded-full border border-zinc-200 px-2 py-0.5 text-[11px] text-zinc-600 hover:border-indigo-300 hover:text-indigo-700"
+                  >
+                    打开 {providers[id].shortName}
+                  </a>
+                ))}
+              </div>
+            </div>
+            <textarea
+              readOnly
+              rows={8}
+              value={draftPrompt}
+              className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 font-mono text-[11px] leading-relaxed text-zinc-700 focus:outline-none"
+            />
             <div className="text-xs text-zinc-500">
-              把 Grok / Gemini / ChatGPT / Muse 网页版生成的结果粘贴到这里 自动去间隔号并拆分全文：
+              把结果贴到下面。JSON，或「标题： / 备选标题： / 引言： / ## 小标题 / 结尾： / 封面标题：」都会拆开填入。
             </div>
             <textarea
               rows={5}
               value={pasteText}
               onChange={(e) => setPasteText(e.target.value)}
-              placeholder="粘贴 AI 生成的 JSON 或 Markdown 全文..."
+              placeholder="粘贴 AI 生成的 JSON 或带标签的全文..."
               className="w-full rounded-lg border border-zinc-200 bg-zinc-50/50 px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
             />
             <div className="flex justify-end gap-2">

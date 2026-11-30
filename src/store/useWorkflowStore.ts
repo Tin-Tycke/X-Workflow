@@ -6,8 +6,11 @@ import {
   buildAngleOptions,
   buildAutoFilledDraft,
   buildDefaultFormatSuggestions,
+  buildQueryTopic,
+  clipTopicLabel,
   compileIntelToReference,
   getDefaultHotTopics,
+  preferChineseTopicLabel,
   type GeneratedDraftPayload,
 } from "@/lib/research";
 import {
@@ -42,6 +45,14 @@ export interface WorkflowState {
   project: ArticleProject;
   drafts: ArticleProject[];
   undoStack: UndoEntry[];
+  webPasteRequested: boolean;
+  pendingApiGenerate: boolean;
+  setWebPasteRequested: (requested: boolean) => void;
+  setPendingApiGenerate: (pending: boolean) => void;
+  beginArticleFromTopic: (
+    title: string,
+    options?: { requestWebPaste?: boolean }
+  ) => void;
   setStep: (step: WorkflowStep) => void;
   setTrack: (track: WorkflowTrack) => void;
   updateTutorialMeta: (patch: {
@@ -215,6 +226,66 @@ export const useWorkflowStore = create<WorkflowState>()(
       project: createSampleProject(),
       drafts: [],
       undoStack: [],
+      webPasteRequested: false,
+      pendingApiGenerate: false,
+
+      setWebPasteRequested: (webPasteRequested) => set({ webPasteRequested }),
+
+      setPendingApiGenerate: (pendingApiGenerate) => set({ pendingApiGenerate }),
+
+      beginArticleFromTopic: (rawTitle, options) =>
+        set((state) => {
+          const title = rawTitle.trim();
+          if (!title) return state;
+          const topic = buildQueryTopic(title);
+          const label = preferChineseTopicLabel(topic.title, topic.zhSummary);
+          const angle = `就「${clipTopicLabel(label, 36)}」直接下判断，只写能核实的事实`;
+          const base: ArticleProject = {
+            ...state.project,
+            track: "news",
+            mode: "industry-news",
+            topicStage: "research",
+            searchQuery: title,
+            selectedHotTopic: topic,
+            topicKeyword: title,
+            hotTopics: [
+              topic,
+              ...(state.project.hotTopics ?? []).filter((item) => item.title !== title),
+            ].slice(0, 18),
+            angleOptions: buildAngleOptions(label),
+            formatSuggestions: buildDefaultFormatSuggestions(label),
+            selectedAngle: angle,
+            angleInput: angle,
+            referenceInput: state.project.referenceInput,
+          };
+          const autoFilled = buildAutoFilledDraft(base);
+          return {
+            currentStep: 2,
+            webPasteRequested: options?.requestWebPaste ?? true,
+            pendingApiGenerate: false,
+            undoStack: [],
+            project: {
+              ...base,
+              titleCandidates: autoFilled.titleCandidates,
+              activeTitle: autoFilled.activeTitle,
+              intro: autoFilled.intro,
+              sections: autoFilled.sections.map((section, idx) => ({
+                id: makeSectionId("sec-topic", idx),
+                heading: section.heading,
+                content: section.content,
+                imageCaption: section.imageCaption,
+              })),
+              cta: autoFilled.cta,
+              firstReplyLinks: autoFilled.firstReplyLinks ?? [],
+              cover: {
+                ...state.project.cover,
+                title: autoFilled.coverTitle || autoFilled.activeTitle,
+                subtitle: autoFilled.coverSubtitle || angle,
+              },
+              updatedAt: nowIso(),
+            },
+          };
+        }),
 
       setStep: (currentStep) => set({ currentStep }),
 
@@ -466,17 +537,20 @@ export const useWorkflowStore = create<WorkflowState>()(
         })),
 
       pickHotTopic: (topic) =>
-        set((state) => ({
-          project: {
-            ...state.project,
-            selectedHotTopic: topic,
-            topicKeyword: topic.title,
-            angleOptions: buildAngleOptions(topic.title),
-            formatSuggestions: buildDefaultFormatSuggestions(topic.title),
-            topicStage: "angle",
-            updatedAt: nowIso(),
-          },
-        })),
+        set((state) => {
+          const label = preferChineseTopicLabel(topic.title, topic.zhSummary);
+          return {
+            project: {
+              ...state.project,
+              selectedHotTopic: topic,
+              topicKeyword: topic.title,
+              angleOptions: buildAngleOptions(label),
+              formatSuggestions: buildDefaultFormatSuggestions(label),
+              topicStage: "angle",
+              updatedAt: nowIso(),
+            },
+          };
+        }),
 
       pickAngle: (angle) =>
         set((state) => ({
@@ -935,6 +1009,8 @@ export const useWorkflowStore = create<WorkflowState>()(
           currentStep: 1,
           project: createSampleProject(),
           undoStack: [],
+          webPasteRequested: false,
+          pendingApiGenerate: false,
         }),
 
       createBlankProject: (mode) => {
@@ -942,6 +1018,8 @@ export const useWorkflowStore = create<WorkflowState>()(
           currentStep: 1,
           project: buildBlankProject(mode),
           undoStack: [],
+          webPasteRequested: false,
+          pendingApiGenerate: false,
         });
       },
     }),
