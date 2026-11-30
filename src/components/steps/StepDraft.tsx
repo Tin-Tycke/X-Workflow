@@ -40,6 +40,28 @@ import { needsChineseTranslation } from "@/lib/topicSummary";
 import { useSettingsStore } from "@/store/useSettingsStore";
 import { useWorkflowStore } from "@/store/useWorkflowStore";
 
+function GlossField({
+  value,
+  onCommit,
+  enabled,
+}: {
+  value: string;
+  onCommit: (next: string) => void;
+  enabled: boolean;
+}) {
+  if (!enabled && !value) return null;
+  return (
+    <label className="block text-xs text-zinc-500">
+      中文概要（仅作者可见）
+      <input
+        value={value}
+        onChange={(event) => onCommit(event.target.value)}
+        className="mt-1 w-full rounded-lg border border-zinc-200 bg-zinc-50 px-2 py-1 text-xs text-zinc-700"
+      />
+    </label>
+  );
+}
+
 interface StepDraftProps {
   onOpenSettings: () => void;
 }
@@ -185,6 +207,7 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
           },
           prompt,
           voiceRules: author.voiceRules,
+          targetAudience: project.targetAudience,
         }),
       });
       const data = (await res.json()) as {
@@ -376,6 +399,7 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
         body: JSON.stringify({
           task: "section-assist",
           action,
+          targetAudience: project.targetAudience,
           provider: {
             id: currentProvider.id,
             protocol: currentProvider.protocol,
@@ -693,9 +717,9 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
           className="w-full border-b border-zinc-200 bg-transparent pb-3 text-xl font-semibold text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none"
         />
 
-        {titleGlossMap[project.activeTitle.trim()] && (
-          <p className="text-xs text-indigo-700">
-            中文大意：{titleGlossMap[project.activeTitle.trim()]}
+        {(project.titleZhGloss || titleGlossMap[project.activeTitle.trim()]) && (
+          <p className="text-xs text-zinc-500">
+            中文概要（仅作者可见）：{project.titleZhGloss || titleGlossMap[project.activeTitle.trim()]}
           </p>
         )}
 
@@ -742,11 +766,15 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
           placeholder="第一句直接摆判断或内容..."
           className="w-full rounded-xl border border-zinc-200 bg-zinc-50/50 px-3.5 py-3 text-sm leading-relaxed text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
         />
-        {titleGlossMap[project.intro.trim().slice(0, 220)] && (
-          <p className="text-xs text-indigo-700">
-            中文大意：{titleGlossMap[project.intro.trim().slice(0, 220)]}
-          </p>
-        )}
+        <GlossField
+          enabled={project.targetAudience === "en"}
+          value={project.introZhGloss || titleGlossMap[project.intro.trim().slice(0, 220)] || ""}
+          onCommit={(introZhGloss) => {
+            useWorkflowStore.setState((state) => ({
+              project: { ...state.project, introZhGloss },
+            }));
+          }}
+        />
       </section>
 
       {/* Sections with Continue / Add Opinion / Rewrite / Screenshot Redaction */}
@@ -826,11 +854,15 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
                   placeholder="具体场景举例讲清机制与影响..."
                   className="w-full rounded-xl border border-zinc-200 bg-zinc-50/40 px-3.5 py-3 text-sm leading-relaxed text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
                 />
-                {titleGlossMap[section.content.trim().slice(0, 220)] && (
-                  <p className="text-xs text-indigo-700">
-                    中文大意：{titleGlossMap[section.content.trim().slice(0, 220)]}
-                  </p>
-                )}
+                <GlossField
+                  enabled={project.targetAudience === "en"}
+                  value={
+                    section.zhGloss ||
+                    titleGlossMap[section.content.trim().slice(0, 220)] ||
+                    ""
+                  }
+                  onCommit={(zhGloss) => updateSection(section.id, { zhGloss })}
+                />
 
                 {/* Per-section AI & Screenshot Actions */}
                 <div className="flex flex-wrap items-center gap-2">
@@ -1058,6 +1090,15 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
           onChange={(e) => setCta(e.target.value)}
           placeholder="一句冷静有力的结论收束..."
           className="w-full rounded-xl border border-zinc-200 bg-zinc-50/50 px-3.5 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
+        />
+        <GlossField
+          enabled={project.targetAudience === "en"}
+          value={project.ctaZhGloss || titleGlossMap[project.cta.trim().slice(0, 220)] || ""}
+          onCommit={(ctaZhGloss) => {
+            useWorkflowStore.setState((state) => ({
+              project: { ...state.project, ctaZhGloss },
+            }));
+          }}
         />
       </section>
 

@@ -9,7 +9,7 @@ import type {
   TrendChannel,
 } from "@/types/workflow";
 import { PLACEHOLDER_DRAFT_MARK } from "@/lib/publishing";
-import { DEFAULT_VOICE_RULES, sanitizeVoiceText } from "@/lib/styleRules";
+import { DEFAULT_VOICE_RULES, DEFAULT_VOICE_RULES_EN, sanitizeVoiceText } from "@/lib/styleRules";
 import { convertToTraditional } from "@/lib/scriptConvert";
 import { getContentModeMeta } from "@/lib/templates";
 
@@ -21,11 +21,15 @@ export interface GeneratedDraftPayload {
     heading: string;
     content: string;
     imageCaption?: string;
+    zhGloss?: string;
   }>;
   cta: string;
   firstReplyLinks?: string[];
   coverTitle?: string;
   coverSubtitle?: string;
+  titleZhGloss?: string;
+  introZhGloss?: string;
+  ctaZhGloss?: string;
 }
 
 export const QUICK_HOTSPOT_TAGS = [
@@ -556,6 +560,18 @@ export function buildIntelPrompt(params: {
   ].join("\n");
 }
 
+export function voiceRulesForAudience(
+  audience: "zh-CN" | "zh-TW" | "en" | undefined,
+  savedRules: string
+): string {
+  const saved = savedRules.trim();
+  if (audience === "en") {
+    const savedIsEnglish = /Write only what you have verified|Use "you" and "I"/.test(saved);
+    return savedIsEnglish ? saved : DEFAULT_VOICE_RULES_EN;
+  }
+  return saved || DEFAULT_VOICE_RULES;
+}
+
 function buildEnglishLongformPrompt(input: {
   topic: string;
   angle: string;
@@ -563,57 +579,69 @@ function buildEnglishLongformPrompt(input: {
   intel: string;
   rules: string;
 }): string {
-  return [
-    "Write a finished long-form X Article for the English-speaking audience. This is the piece that gets bookmarked, not a caption and not a thread of takes.",
-    "",
-    "Length: 1,200 to 2,000 words. Four or five sections. Short headings. Blank lines between paragraphs. No bullet-outline body.",
-    "",
-    "Craft:",
-    "- Open on a concrete scene or a hard claim. No throat-clearing, no \"in today's world\", no \"let's dive in\".",
-    "- First person. Sound like a sharp reporter who has read the primary sources, not a brand account.",
-    "- Every factual sentence must come from the source pack below. Name the outlet or account in the sentence. If a number is not in the pack, do not invent it. Say what is still unknown.",
-    "- Put the judgment in the prose. Do not end with a question, a poll, or \"let me know what you think\".",
-    "- Banned phrasing: delve, tapestry, landscape, game-changer, it's worth noting, furthermore, moreover, in conclusion.",
-    "- Title under 100 characters. Specific. Cover title under 40 characters.",
-    "- Where a screenshot, chart, or primary-page photo would prove a claim, put one Markdown image on its own line: ![what the image shows](images/01.png) and increment the number. Do not describe a fake image.",
-    "",
-    "House voice rules (apply them in English):",
-    input.rules,
-    "",
-    `Topic: ${input.topic}`,
-    `Angle: ${input.angle}`,
-    `Form: ${input.modeName}`,
-    "",
-    "Source pack. These are the only materials you may cite. Copy URLs exactly. Never invent a URL.",
-    input.intel,
-    "",
-    "Return one JSON object and nothing else:",
-    "{",
-    '  "titleCandidates": ["specific title", "counter-title", "stakes title", "scene title"],',
-    '  "activeTitle": "the title you would actually publish",',
-    '  "intro": "the lede, two or three short paragraphs",',
-    '  "sections": [',
-    '    { "heading": "short heading", "content": "250 to 400 words with named sources and a blank line between paragraphs. Optional image line: ![chart or screenshot](images/01.png)", "imageCaption": "English caption for the real image, or omit" }',
-    "  ],",
-    '  "cta": "one closing judgment, no question",',
-    '  "firstReplyLinks": ["https://real-source-from-the-pack", "https://second-real-source"],',
-    '  "coverTitle": "short cover line",',
-    '  "coverSubtitle": "one-line stake"',
-    "}",
-    "",
-    "If you cannot return JSON, use these labels on their own lines instead:",
-    "Title: ...",
-    "Alternative titles:",
-    "- ...",
-    "Intro: ...",
-    "## Section heading",
-    "Paragraphs.",
-    "Ending: ...",
-    "Cover title: ...",
-    "Cover subtitle: ...",
-    "Sources:",
-    "https://real-source-from-the-pack",
-  ].join("\n");
+  return `按下面的铁律，用第一人称写一篇给英文区读者看的 X Article。正文写透，不要注水。建议 900 到 1600 个英文单词，分 4 到 5 个有推进力的大段。结合已搜集的正反观点和具体场景。写完后在心里按「删掉 20–30% 填充」再收一稿，只返回终稿 JSON。
+
+本工具默认格式是 ARTICLE（标题、5:2 封面、分节、文内证据图、导出 Word）。不要改成线程或无标题长帖，除非选题信息里明确要求。
+
+【强制输出语言】
+titleCandidates、activeTitle、intro、sections.heading、sections.content、sections.imageCaption、cta、coverTitle、coverSubtitle 必须全部是地道英文。不要写成中文思维的英译。不要用中文标点。
+
+【给作者看的中文概要（不进发布正文）】
+同时输出 titleZhGloss、introZhGloss、每个 section 的 zhGloss、ctaZhGloss。用简体中文。每条 1 到 2 句，约 40 到 80 字。只概括这段的主张和关键证据（人名、数字、出处），不要翻译整段，不要加英文里没有的判断，不要写「本段将讨论」。
+
+【必须严格遵守的口吻与铁律】
+${input.rules}
+
+【结构与论点】
+- 标题必须有具体对象，加上可核对的主张或结果（数字、机制、反常识结论）。禁止 Tips for Better X in 2026、The Ultimate Guide、Everything You Need to Know 这类空题。
+- 第一句直接进入问题、结果、矛盾，或本身已含冲突的场景。不要时代背景，不要定义，不要人物小传热身。
+- 第三短段结束前，读者必须已经知道主主张、为什么是现在要写、读完能得到什么。结构预告只写一句，不要目录。
+- 全文一条脊柱：每一节推进一个支撑主主张的分论点。一段一事，段落 2 到 4 行；每 3 到 5 段一个小标题；关键洞察在该节里加粗一次。步骤或选项可以用列表，禁止把论证凑成三项对仗。
+- 非显而易见的主张后面立刻给证据：具名数据、一手链接、真实的第一手事实、前后对比、截图或嵌入原帖。禁止无出处的 studies show / experts say。估计值必须在同一节标明，不能在标题里装成官方总量。
+- 证据紧贴判断，不要只堆在文末。正文里要碰到最强反方意见并回答它，不要各打五十大板。
+- 产品或工具放在判断之后，不要一上来推销。
+- 新闻类留白、保住张力，不要写成电讯稿；方法/教程类写全。
+- 收束三选一：读者能带走的一句结论、一个能在回复里回答的具体问题、或今天能做的一步。用了数据就指回原始文件或未决问题。允许一个与正文相关的轻 CTA。禁止复述各节、关注/转发漏斗、Let that sink in、空口号，以及空洞的 What do you think。
+
+【篇幅】
+- 用英文单词计数，不要用汉字「字」。
+- 引言约 80 到 140 词；每节约 180 到 350 词，内部仍保持短段；收束 1 到 4 句。不够就写短，不要为凑长度加空段。
+
+【选题信息】
+主题：${input.topic}
+方向：${input.angle}
+形态：${input.modeName}
+
+【已核实的全面情报（只基于真实事实写，禁止编造）】
+${input.intel}
+
+【封面与配图】
+coverTitle：3 到 7 个英文单词，必须含对象和判断，不要 Tips/Ultimate Guide 腔，不要堆冒号。
+coverSubtitle：6 到 12 个英文单词，补一句赌注或后果。
+封面必须一眼能看出本文主题。文中图只放能证明或代替一段解释的图（图表、截图、流程、嵌入原帖），放在对应主张旁边。不要库存氛围图、装饰性 AI 插画、无来源数据图、文字卡。截不到就只给链接。引用他人帖必须保留作者与原链。
+
+【输出格式】
+严格只返回一个 JSON 对象，不要输出任何额外说明、不要包 Markdown、不要附自检清单：
+{
+  "titleCandidates": ["judgment title 1", "counterintuitive title 2", "conflict title 3", "stakes-for-a-real-person title 4"],
+  "activeTitle": "the recommended title (object + falsifiable claim)",
+  "titleZhGloss": "主标题的中文概要（主张+赌注）",
+  "intro": "First sentence is the problem, result, or contradiction. No throat-clearing.",
+  "introZhGloss": "引言的中文概要",
+  "sections": [
+    {
+      "heading": "short claim, not a topic label",
+      "content": "Develop one claim (180-350 words, 2-4 line paragraphs, blank lines between them, scenes + counterargument + evidence). Bold the key insight once. Where a real screenshot, chart, or embed is needed, put a standalone image marker on its own line: ![caption](images/01.png) (increment images/01.png, images/02.png, images/03.png).",
+      "zhGloss": "这段的中文概要：主张是什么，关键证据是什么",
+      "imageCaption": "which real screenshot, chart, or embed to use (no stock, no text cards)"
+    }
+  ],
+  "cta": "A reusable takeaway, a precise answerable question, or one action for today. No recap, no follow/RT funnel.",
+  "ctaZhGloss": "收束句的中文概要",
+  "firstReplyLinks": ["all source links, also already cited next to the claims; collected here for the first reply"],
+  "coverTitle": "3-7 word cover title",
+  "coverSubtitle": "6-12 word subtitle"
+}`;
 }
 
 export function buildDraftPrompt(params: {
@@ -636,8 +664,8 @@ export function buildDraftPrompt(params: {
     project.referenceInput ||
     "无额外素材，严格只写已知的真实公开事实，不要编造体验或数字。";
 
-  const rules = author.voiceRules?.trim() || DEFAULT_VOICE_RULES;
   const audience = project.targetAudience ?? "zh-CN";
+  const rules = voiceRulesForAudience(audience, author.voiceRules || "");
   if (audience === "en") {
     return buildEnglishLongformPrompt({ topic, angle, modeName: modeMeta.name, intel, rules });
   }
@@ -809,7 +837,13 @@ function normalizeDraftRecord(
       const imageCaption = item.imageCaption
         ? asCleanText(item.imageCaption)
         : undefined;
-      return { heading, content, imageCaption };
+      const zhGloss = String(item.zhGloss ?? "").trim();
+      return {
+        heading,
+        content,
+        imageCaption,
+        zhGloss: zhGloss ? sanitizeVoiceText(zhGloss) : undefined,
+      };
     })
     .filter((row): row is NonNullable<typeof row> => Boolean(row));
 
@@ -833,6 +867,7 @@ function normalizeDraftRecord(
       heading: "",
       content: asCleanText(parsed.body),
       imageCaption: undefined,
+      zhGloss: undefined,
     });
   }
 
@@ -851,14 +886,21 @@ function normalizeDraftRecord(
   const coverSubtitle = parsed.coverSubtitle
     ? asCleanText(parsed.coverSubtitle)
     : undefined;
+  const gloss = (value: unknown) => {
+    const text = String(value ?? "").trim();
+    return text ? sanitizeVoiceText(text) : undefined;
+  };
 
   return {
     titleCandidates: titleCandidates.length > 0 ? titleCandidates : [title],
     activeTitle: title,
+    titleZhGloss: gloss(parsed.titleZhGloss),
     intro,
+    introZhGloss: gloss(parsed.introZhGloss),
     sections:
       sections.length > 0 ? sections : [{ heading: "", content: intro || title }],
     cta,
+    ctaZhGloss: gloss(parsed.ctaZhGloss),
     firstReplyLinks,
     coverTitle,
     coverSubtitle,

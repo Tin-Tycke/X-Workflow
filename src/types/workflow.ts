@@ -145,6 +145,8 @@ export interface ArticleSection {
   heading: string;
   content: string;
   imageCaption?: string;
+  /** Author-only Simplified Chinese gloss. Never export or publish. */
+  zhGloss?: string;
   imageDataUrl?: string;
   imageSourceUrl?: string;
   imageSourceTitle?: string;
@@ -228,9 +230,12 @@ export interface ArticleProject {
   selectedTopicId: string | null;
   titleCandidates: string[];
   activeTitle: string;
+  titleZhGloss?: string;
   intro: string;
+  introZhGloss?: string;
   sections: ArticleSection[];
   cta: string;
+  ctaZhGloss?: string;
   /** placeholder = local scaffold, not a finished article. draft = parsed or API-written. */
   articleStatus?: "placeholder" | "draft";
   firstReplyLinks: string[];

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { DEFAULT_VOICE_RULES, sanitizeVoiceText } from "@/lib/styleRules";
+import { DEFAULT_VOICE_RULES, DEFAULT_VOICE_RULES_EN, SYSTEM_PROMPT_EN, sanitizeVoiceText } from "@/lib/styleRules";
 import type { ProviderConfig } from "@/types/workflow";
 
 interface IdeateRequest {
@@ -30,6 +30,7 @@ interface IdeateRequest {
   referenceInput?: string;
   // For localize-article
   targetLanguage?: "zh-CN" | "zh-TW" | "en";
+  targetAudience?: "zh-CN" | "zh-TW" | "en";
   articlePayload?: {
     activeTitle: string;
     intro: string;
@@ -275,15 +276,26 @@ export async function POST(request: Request) {
     }
 
     if (body.task === "section-assist") {
-      const actionMap = {
-        continue:
-          "顺着当前段落继续往深处续写扩充 200 到 350 字，补充具体场景、逻辑拆解或真实影响，不要重复前文，不要整齐分点。",
-        "add-opinion": `把我的这个新观点自然揉进这一段并充分展开（约 250 到 400 字）：「${
-          body.userOpinion || ""
-        }」`,
-        rewrite:
-          "换一个更有冲击力的角度重写这一整段（300 字左右），保留事实但语气更干练犀利，不要整齐排比。",
-      };
+      const english = body.targetAudience === "en";
+      const actionMap = english
+        ? {
+            continue:
+              "Continue this section by about 120 to 220 English words. Add a scene and evidence. Do not repeat. Do not build a tidy triad.",
+            "add-opinion": `Fold this judgment into the section and develop it in about 180 to 280 English words: "${
+              body.userOpinion || ""
+            }"`,
+            rewrite:
+              "Rewrite this section in about 180 to 280 English words. Keep verified facts. One claim, short paragraphs, no AI cadence.",
+          }
+        : {
+            continue:
+              "顺着当前段落继续往深处续写扩充 200 到 350 字，补充具体场景、逻辑拆解或真实影响，不要重复前文，不要整齐分点。",
+            "add-opinion": `把我的这个新观点自然揉进这一段并充分展开（约 250 到 400 字）：「${
+              body.userOpinion || ""
+            }」`,
+            rewrite:
+              "换一个更有冲击力的角度重写这一整段（300 字左右），保留事实但语气更干练犀利，不要整齐排比。",
+          };
       const instruction = actionMap[body.action ?? "continue"];
       const prompt = [
         `文章主标题：${body.articleTitle || ""}`,
@@ -299,7 +311,9 @@ export async function POST(request: Request) {
 
       const raw = await callModel(
         body.provider,
-        `严格遵守以下口吻铁律：\n${rules}`,
+        english
+          ? `${SYSTEM_PROMPT_EN}\n\n${DEFAULT_VOICE_RULES_EN}`
+          : `严格遵守以下口吻铁律：\n${rules}`,
         prompt
       );
       const text = sanitizeVoiceText(raw);
@@ -309,7 +323,7 @@ export async function POST(request: Request) {
     if (body.task === "localize-article" && body.articlePayload) {
       const targetDesc =
         body.targetLanguage === "en"
-          ? "idiomatic, punchy English for X (Twitter) English tech/finance readers (short sentences, strong opinion, zero AI fluff)"
+          ? "an idiomatic English X Article: object plus a falsifiable claim in the title, a first sentence that is the problem or result, 900 to 1600 words, evidence immediately after non-obvious claims, and a close that is a takeaway, a precise question, or one action. No AI cadence cluster."
           : body.targetLanguage === "zh-TW"
           ? "地道繁體中文（符合台灣/香港科技圈常用術語與閱讀習慣，禁用間隔號「·」）"
           : "地道简体中文（干练短句，禁用间隔号「·」）";
@@ -364,13 +378,22 @@ export async function POST(request: Request) {
     }
 
     if (body.task === "cover-copy") {
-      const prompt = [
-        `请根据以下文章主题，生成一套全新的 5:2 封面短文案（不要重复旧文案，要短狠准有冲击力，禁用间隔号「·」）：`,
-        `文章标题：${body.articleTitle || body.topic || "AI 行业深度判断"}`,
-        body.sectionContent ? `核心内容：${body.sectionContent.slice(0, 400)}` : "",
-        "",
-        `严格只返回 JSON：{"title":"8到16字中文冲击大标题","subtitle":"12到24字中文副标题","badge":"2到8字角标"}`,
-      ].join("\n");
+      const english = body.targetAudience === "en";
+      const prompt = english
+        ? [
+            "Write a new 5:2 cover for this English X Article.",
+            `Title: ${body.articleTitle || body.topic || "A falsifiable claim"}`,
+            body.sectionContent ? `Core: ${body.sectionContent.slice(0, 400)}` : "",
+            "",
+            `Return JSON only: {"title":"3 to 7 English words with an object and a judgment","subtitle":"6 to 12 English words on the stake","badge":"2 to 4 words"}`,
+          ].join("\n")
+        : [
+            `请根据以下文章主题，生成一套全新的 5:2 封面短文案（不要重复旧文案，要短狠准有冲击力，禁用间隔号「·」）：`,
+            `文章标题：${body.articleTitle || body.topic || "AI 行业深度判断"}`,
+            body.sectionContent ? `核心内容：${body.sectionContent.slice(0, 400)}` : "",
+            "",
+            `严格只返回 JSON：{"title":"8到16字中文冲击大标题","subtitle":"12到24字中文副标题","badge":"2到8字角标"}`,
+          ].join("\n");
 
       const raw = await callModel(
         body.provider,

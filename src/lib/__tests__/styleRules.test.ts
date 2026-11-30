@@ -36,14 +36,21 @@ describe("voice rules & anti-AI-slop linter", () => {
     ).toEqual([]);
   });
 
-  it("detects English clichés and strips them without touching the claim", () => {
-    const dirty =
-      "Let's dive in. It's worth noting that Gemini's toolchain change is the story, not a game-changer slogan.";
-    const warnings = checkVoiceViolations(dirty);
-    expect(warnings.map((warning) => warning.rule)).toContain("英文套话");
-    const clean = sanitizeVoiceText(dirty);
-    expect(clean.toLowerCase()).not.toContain("dive in");
-    expect(clean.toLowerCase()).not.toContain("game-changer");
-    expect(clean).toContain("Gemini's toolchain change is the story");
+  it("flags an English cluster of three tells and only hints at one banned word", () => {
+    const one = checkVoiceViolations("The patch still needs a human review. Don't leverage the demo.");
+    expect(one.map((warning) => warning.rule)).toContain("英文用词提示");
+    expect(one.map((warning) => warning.rule)).not.toContain("英文套话");
+
+    const cluster = checkVoiceViolations(
+      "Let's dive in. It's not a tool, it's a mindset. Moreover, let that sink in."
+    );
+    expect(cluster.map((warning) => warning.rule)).toContain("英文套话");
+
+    const bait = checkVoiceViolations("What do you think? Follow me and RT the first tweet. Certainly!");
+    expect(bait.map((warning) => warning.rule)).toContain("英文套话");
+
+    const cleaned = sanitizeVoiceText("Let's dive in. Gemini's toolchain change is the story.");
+    expect(cleaned.toLowerCase()).not.toContain("dive in");
+    expect(cleaned).toContain("Gemini's toolchain change is the story");
   });
 });

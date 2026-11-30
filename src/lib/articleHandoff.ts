@@ -186,6 +186,7 @@ export async function generateLockedDraft(): Promise<{ ok: boolean; error?: stri
         },
         prompt,
         voiceRules: settings.author.voiceRules,
+        targetAudience: project.targetAudience,
       }),
     });
     const data = (await res.json()) as { draft?: GeneratedDraftPayload; error?: string };

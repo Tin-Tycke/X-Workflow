@@ -4,13 +4,14 @@ import {
   httpStatusForDraftParse,
   parseDraftFromAIResponse,
 } from "@/lib/research";
-import { DEFAULT_VOICE_RULES } from "@/lib/styleRules";
+import { DEFAULT_VOICE_RULES, SYSTEM_PROMPT_EN } from "@/lib/styleRules";
 import type { ProviderConfig } from "@/types/workflow";
 
 interface GenerateRequestBody {
   provider: Pick<ProviderConfig, "id" | "protocol" | "apiKey" | "baseUrl" | "model">;
   prompt: string;
   voiceRules?: string;
+  targetAudience?: "zh-CN" | "zh-TW" | "en";
 }
 
 const SYSTEM_BASE = `你正在代笔一位极其厌恶 AI 腔的中文 X 科技博主。
@@ -105,9 +106,10 @@ export async function POST(request: Request) {
       );
     }
 
-    const systemInstruction = `${SYSTEM_BASE}\n\n${
-      body.voiceRules?.trim() || DEFAULT_VOICE_RULES
-    }`;
+    const systemInstruction =
+      body.targetAudience === "en"
+        ? `${SYSTEM_PROMPT_EN}\n\n${body.voiceRules?.trim() || ""}`.trim()
+        : `${SYSTEM_BASE}\n\n${body.voiceRules?.trim() || DEFAULT_VOICE_RULES}`;
 
     const rawText =
       body.provider.protocol === "gemini"

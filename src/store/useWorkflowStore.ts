@@ -18,7 +18,7 @@ import {
   convertToTraditional,
   type TargetAudience,
 } from "@/lib/scriptConvert";
-import { createSampleProject, getContentModeMeta } from "@/lib/templates";
+import { createSampleProject, defaultSectionsForAudience, getContentModeMeta } from "@/lib/templates";
 import type {
   AngleOption,
   ArticleProject,
@@ -280,13 +280,19 @@ export const useWorkflowStore = create<WorkflowState>()(
               titleCandidates: [title],
               activeTitle: title,
               intro: "",
-              sections: [
-                {
-                  id: makeSectionId("sec-topic", 0),
-                  heading: "",
-                  content: "",
-                },
-              ],
+              sections: english
+                ? defaultSectionsForAudience("industry-news", "en").map((section, idx) => ({
+                    id: makeSectionId("sec-topic", idx),
+                    heading: section.heading,
+                    content: "",
+                  }))
+                : [
+                    {
+                      id: makeSectionId("sec-topic", 0),
+                      heading: "",
+                      content: "",
+                    },
+                  ],
               cta: "",
               firstReplyLinks: [],
               cover: {
@@ -443,13 +449,31 @@ export const useWorkflowStore = create<WorkflowState>()(
         }),
 
       setTargetAudience: (targetAudience) =>
-        set((state) => ({
-          project: {
-            ...state.project,
-            targetAudience,
-            updatedAt: nowIso(),
-          },
-        })),
+        set((state) => {
+          const chineseHeadings = new Set(
+            getContentModeMeta(state.project.mode).defaultSections.map((section) => section.heading)
+          );
+          const untouched = state.project.sections.every(
+            (section) => !section.content.trim() && (!section.heading.trim() || chineseHeadings.has(section.heading))
+          );
+          const sections =
+            targetAudience === "en" && untouched
+              ? defaultSectionsForAudience(state.project.mode, "en").map((section, idx) => ({
+                  id: state.project.sections[idx]?.id ?? makeSectionId("sec-en", idx),
+                  heading: section.heading,
+                  content: "",
+                  zhGloss: state.project.sections[idx]?.zhGloss,
+                }))
+              : state.project.sections;
+          return {
+            project: {
+              ...state.project,
+              targetAudience,
+              sections,
+              updatedAt: nowIso(),
+            },
+          };
+        }),
 
       convertProjectScript: (target) =>
         set((state) => {
@@ -754,14 +778,18 @@ export const useWorkflowStore = create<WorkflowState>()(
               referenceInput: compiled || state.project.referenceInput,
               titleCandidates: payload.titleCandidates,
               activeTitle: payload.activeTitle,
+              titleZhGloss: payload.titleZhGloss,
               intro: payload.intro,
+              introZhGloss: payload.introZhGloss,
               sections: payload.sections.map((s, idx) => ({
                 id: `sec-ai-${idx + 1}-${Date.now()}`,
                 heading: s.heading,
                 content: s.content,
                 imageCaption: s.imageCaption,
+                zhGloss: s.zhGloss,
               })),
               cta: payload.cta,
+              ctaZhGloss: payload.ctaZhGloss,
               firstReplyLinks: mergedLinks,
               cover: {
                 ...state.project.cover,

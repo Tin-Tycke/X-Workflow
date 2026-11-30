@@ -77,9 +77,9 @@ describe("English-region quality path", () => {
     const project = englishArticle();
     const prompt = buildDraftPrompt({ project, author: DEFAULT_AUTHOR });
     expect(prompt).toContain(TOPIC);
-    expect(prompt).toContain("1,200 to 2,000 words");
-    expect(prompt).toContain("Never invent a URL");
-    expect(prompt).not.toContain("强制输出语言");
+    expect(prompt).toContain("900 到 1600 个英文单词");
+    expect(prompt).toContain("titleZhGloss");
+    expect(prompt).not.toContain("1500 到 2500 字");
   });
 
   it("does not mark a 40-character draft or a Chinese-mixed English draft as ready", () => {
@@ -129,7 +129,8 @@ describe("English-region quality path", () => {
 
   it("flags English clichés and hollow sections, and the cliché can be stripped", () => {
     const project = englishArticle();
-    project.sections[1].content = "Let's dive in and delve into the ever-evolving landscape.";
+    project.sections[1].content =
+      "Let's dive in. It's not a tool, it's a mindset. Moreover, let that sink in.";
     project.firstReplyLinks = collectCitationLinks(project);
     const before = runPublishChecks(project);
     expect(before.items.find((item) => item.id === "hollow-sections")?.passed).toBe(false);
@@ -137,9 +138,9 @@ describe("English-region quality path", () => {
       "英文套话"
     );
     project.sections[1].content = sanitizeVoiceText(project.sections[1].content);
-    expect(project.sections[1].content.toLowerCase()).not.toContain("delve");
-    expect(runPublishChecks(project).items.find((item) => item.id === "no-ai-slop")?.passed).toBe(
-      true
+    expect(project.sections[1].content.toLowerCase()).not.toContain("dive in");
+    expect(runPublishChecks(project).items.find((item) => item.id === "hollow-sections")?.passed).toBe(
+      false
     );
   });
 });

@@ -96,10 +96,11 @@ describe("research, ranked Chinese summaries, and 4-type angle helpers", () => {
       },
     ];
     const englishPrompt = buildDraftPrompt({ project: english, author: DEFAULT_AUTHOR });
-    expect(englishPrompt).toContain("1,200 to 2,000 words");
-    expect(englishPrompt).toContain("Never invent a URL");
+    expect(englishPrompt).toContain("900 到 1600 个英文单词");
+    expect(englishPrompt).toContain("titleZhGloss");
+    expect(englishPrompt).toContain("Write only what you have verified");
+    expect(englishPrompt).not.toContain("1500 到 2500 字");
     expect(englishPrompt).toContain("https://www.reuters.com/technology/nvidia-pause");
-    expect(englishPrompt).toContain("Title:");
 
     const raw = JSON.stringify({
       titleCandidates: ["OpenAI · 新动向"],
@@ -292,6 +293,27 @@ https://www.reuters.com/technology/nvidia-pause`;
     expect(englishParsed.draft.firstReplyLinks).toEqual([
       "https://www.reuters.com/technology/nvidia-pause",
     ]);
+
+    const withGloss = `note before\n${JSON.stringify({
+      activeTitle: "Gemini moves the toolchain",
+      titleZhGloss: "主张是工具链变了，不是聊天框。",
+      intro: "I stopped pasting errors into a tab.",
+      introZhGloss: "作者不再把报错贴进网页。",
+      sections: [
+        {
+          heading: "Where it sits",
+          content: "The model holds the diff and the test output.",
+          zhGloss: "模型能同时看见 diff 和测试输出。",
+        },
+      ],
+      cta: "Check the patch yourself.",
+      ctaZhGloss: "补丁仍要自己看。",
+    })}\nSelf-check: ok`;
+    const glossParsed = parseDraftFromAIResponse(withGloss);
+    if (!glossParsed.ok) throw new Error(glossParsed.reason);
+    expect(glossParsed.draft.titleZhGloss).toContain("工具链");
+    expect(glossParsed.draft.sections[0].zhGloss).toContain("diff");
+    expect(glossParsed.draft.ctaZhGloss).toContain("补丁");
     expect(AI_GENERATE_TIMEOUT_MS).toBeGreaterThanOrEqual(90_000);
   });
 

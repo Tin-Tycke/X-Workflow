@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { parseDraftFromAIResponse } from "@/lib/research";
-import { DEFAULT_VOICE_RULES } from "@/lib/styleRules";
+import { parseDraftFromAIResponse, voiceRulesForAudience } from "@/lib/research";
+import { DEFAULT_VOICE_RULES, SYSTEM_PROMPT_EN } from "@/lib/styleRules";
 import type { ProviderConfig } from "@/types/workflow";
 
 interface TutorialDraftRequest {
@@ -12,6 +12,7 @@ interface TutorialDraftRequest {
   tutorialNotes?: string;
   sourceLinks?: string;
   voiceRules?: string;
+  targetAudience?: "zh-CN" | "zh-TW" | "en";
   steps: Array<{
     stepNumber: number;
     note: string;
@@ -37,18 +38,59 @@ export async function POST(request: Request) {
     }
 
     const steps = body.steps ?? [];
-    const rules = body.voiceRules?.trim() || DEFAULT_VOICE_RULES;
+    const english = body.targetAudience === "en";
+    const rules = english
+      ? voiceRulesForAudience("en", body.voiceRules || "")
+      : body.voiceRules?.trim() || DEFAULT_VOICE_RULES;
 
     const stepLines = steps
-      .map(
-        (s) =>
-          `配图 ${s.stepNumber}${s.isMergedStrip ? "（多步横向流程长图）" : ""}：${
-            s.note || "请结合对应截图写出具体操作步骤"
-          }`
+      .map((s) =>
+        english
+          ? `Step ${s.stepNumber}${s.isMergedStrip ? " (merged strip)" : ""}: ${
+              s.note || "Describe only what the screenshot shows."
+            }`
+          : `配图 ${s.stepNumber}${s.isMergedStrip ? "（多步横向流程长图）" : ""}：${
+              s.note || "请结合对应截图写出具体操作步骤"
+            }`
       )
       .join("\n");
 
-    const prompt = [
+    const prompt = english
+      ? [
+          `Write an English X Article tutorial from these verified steps and screenshots. 900 to 1600 English words. Do not invent steps I did not record.`,
+          `Topic: ${body.topic || "a tool I actually ran"}`,
+          body.tutorialNotes ? `Notes from the run:\n${body.tutorialNotes}` : "",
+          body.sourceLinks ? `Source links:\n${body.sourceLinks}` : "",
+          "",
+          `Steps (${steps.length}):`,
+          stepLines || "No screenshots yet. Write setup, the core action, and the failure point.",
+          "",
+          `Voice rules:`,
+          rules,
+          `- Open on the result, the time, or the cost. No throat-clearing.`,
+          `- Each section is about 180 to 280 English words: what to click, what to type, and what breaks.`,
+          `- Close with who should use it and one check they can do today. No follow/RT funnel.`,
+          `- Also return titleZhGloss, introZhGloss, sections[].zhGloss, and ctaZhGloss in brief Simplified Chinese. Those glosses stay off the published article.`,
+          `- Return only this JSON:`,
+          `{`,
+          `  "titleCandidates": ["object plus result", "the failure people hit", "who should skip it"],`,
+          `  "activeTitle": "object plus a falsifiable result",`,
+          `  "titleZhGloss": "标题概要",`,
+          `  "intro": "the result in the first sentence",`,
+          `  "introZhGloss": "引言概要",`,
+          `  "sections": [`,
+          `    { "heading": "short claim", "content": "180 to 280 English words", "zhGloss": "这段概要", "imageCaption": "the real screenshot for this step" }`,
+          `  ],`,
+          `  "cta": "one check for today",`,
+          `  "ctaZhGloss": "收束概要",`,
+          `  "coverTitle": "3 to 7 English words",`,
+          `  "coverSubtitle": "6 to 12 English words",`,
+          `  "firstReplyLinks": ["at most 3 real source links"]`,
+          `}`,
+        ]
+          .filter(Boolean)
+          .join("\n")
+      : [
       `请根据我亲自实测的操作步骤与截图，写一篇能让人忍不住收藏和关注的 X 平台保姆级技术 / 实操 / 攻略长文。`,
       `主题：${body.topic || "工具与 Agent 实操教程"}`,
       body.tutorialNotes ? `我的亲测笔记与踩坑点：\n${body.tutorialNotes}` : "",
@@ -113,6 +155,9 @@ export async function POST(request: Request) {
         signal: AbortSignal.timeout(60000),
         body: JSON.stringify({
           contents: [{ role: "user", parts }],
+          ...(english
+            ? { systemInstruction: { parts: [{ text: SYSTEM_PROMPT_EN }] } }
+            : {}),
           generationConfig: { temperature: 0.4 },
         }),
       });
@@ -159,7 +204,12 @@ export async function POST(request: Request) {
         body: JSON.stringify({
           model: body.provider.model,
           temperature: 0.4,
-          messages: [{ role: "user", content: contentParts }],
+          messages: [
+            ...(english
+              ? [{ role: "system", content: SYSTEM_PROMPT_EN }]
+              : []),
+            { role: "user", content: contentParts },
+          ],
         }),
       });
       const data = (await res.json()) as {

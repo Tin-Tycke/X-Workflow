@@ -532,6 +532,7 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
           },
           prompt,
           voiceRules: author.voiceRules,
+          targetAudience: project.targetAudience,
         }),
       });
       const data = (await res.json()) as {
