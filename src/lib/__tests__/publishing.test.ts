@@ -6,6 +6,7 @@ import {
   formatXArticleBodyOnly,
   formatXArticleHtml,
   formatXPostBody,
+  buildXExtensionPayload,
   isCaptionComplete,
   isPlaceholderDraft,
   runPublishChecks,
@@ -212,5 +213,15 @@ describe("social_publishing pre-flight checks", () => {
     expect(runPublishChecks(oversized).items.find((item) => item.id === "x-title-limit")?.passed).toBe(
       false
     );
+  });
+
+  it("includes body images in the extension payload and does not claim autoFilled", () => {
+    const project = createSampleProject();
+    project.sections[0].imageDataUrl = "data:image/png;base64,AAA";
+    const payload = buildXExtensionPayload(project, "<p>正文</p>", "正文");
+    expect(payload.autoFilled).toBe(false);
+    expect(payload.bodyImages).toHaveLength(1);
+    expect(payload.bodyImages[0].marker).toBe("（图一）");
+    expect(payload.bodyImages[0].dataUrl).toContain("data:image/png");
   });
 });

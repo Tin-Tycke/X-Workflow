@@ -22,6 +22,12 @@ describe("chrome-extension autofill-x.js safety & reliability invariants", () =>
     expect(autofillSource).toContain("clearInterval(waitTimer);");
     expect(autofillSource).toContain("autoFilled: true");
     expect(autofillSource).toContain("hasAutoFilledThisSession");
+    expect(autofillSource).toContain("if (result.fullyAutomatic)");
+    expect(autofillSource).not.toContain("if (filled || attempts >= 15)");
+    const guard = autofillSource.indexOf("if (result.fullyAutomatic)");
+    const marked = autofillSource.indexOf("autoFilled: true");
+    expect(guard).toBeGreaterThan(-1);
+    expect(marked).toBeGreaterThan(guard);
   });
 
   it("removes unused body-image clipboard helpers and supports 1-click first-reply link copying", () => {

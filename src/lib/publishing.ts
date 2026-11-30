@@ -67,6 +67,46 @@ export function replaceMarkdownImagesWithMarkers(
   return { text: next, nextIndex: index, replaced };
 }
 
+export interface XExtensionBodyImage {
+  filename: string;
+  dataUrl: string;
+  marker: string;
+}
+
+export function buildXExtensionPayload(
+  project: ArticleProject,
+  bodyHtml: string,
+  bodyPlain: string
+): {
+  title: string;
+  bodyHtml: string;
+  bodyPlain: string;
+  coverDataUrl?: string;
+  firstReplyLinks: string[];
+  bodyImages: XExtensionBodyImage[];
+  autoFilled: false;
+} {
+  const bodyImages: XExtensionBodyImage[] = [];
+  project.sections.forEach((section) => {
+    if (!section.imageDataUrl) return;
+    const index = bodyImages.length + 1;
+    bodyImages.push({
+      filename: `${formatFigureFileStem(index)}.png`,
+      dataUrl: section.imageDataUrl,
+      marker: formatFigureMarker(index),
+    });
+  });
+  return {
+    title: project.activeTitle.trim(),
+    bodyHtml,
+    bodyPlain,
+    coverDataUrl: project.cover.dataUrl || project.cover.aiBgDataUrl,
+    firstReplyLinks: project.firstReplyLinks ?? [],
+    bodyImages,
+    autoFilled: false,
+  };
+}
+
 export function countAttachedImages(project: ArticleProject): number {
   const sectionImages = project.sections.filter((section) => section.imageDataUrl).length;
   const libraryImages = (project.bodyImages ?? []).length;
