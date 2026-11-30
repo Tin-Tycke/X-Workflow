@@ -22,7 +22,13 @@ export interface PublishCheckReport {
 
 const CN_NUMS = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九", "十"];
 
-export function formatFigureMarker(figNumber: number): string {
+export function formatFigureMarker(
+  figNumber: number,
+  isEnglish = false
+): string {
+  if (isEnglish) {
+    return `(Figure ${figNumber})`;
+  }
   const label =
     figNumber >= 1 && figNumber <= 10 ? CN_NUMS[figNumber] : String(figNumber);
   return `（图${label}）`;
@@ -168,6 +174,7 @@ export function selectKeySourceLinks(
 }
 
 export function formatXPostBody(project: ArticleProject): string {
+  const isEnglish = project.targetAudience === "en";
   const parts: string[] = [];
   if (project.activeTitle.trim()) {
     parts.push(project.activeTitle.trim());
@@ -180,7 +187,7 @@ export function formatXPostBody(project: ArticleProject): string {
     const lines = [sec.heading.trim(), sec.content.trim()].filter(Boolean);
     if (sec.imageDataUrl) {
       figCounter += 1;
-      lines.push(formatFigureMarker(figCounter));
+      lines.push(formatFigureMarker(figCounter, isEnglish));
     }
     const block = lines.join("\n");
     if (block) parts.push(block);
@@ -190,12 +197,13 @@ export function formatXPostBody(project: ArticleProject): string {
   }
   const keyLinks = (project.firstReplyLinks ?? []).filter(Boolean).slice(0, 3);
   if (keyLinks.length > 0) {
-    parts.push(`参考出处\n${keyLinks.join("\n")}`);
+    parts.push(`${isEnglish ? "References" : "参考出处"}\n${keyLinks.join("\n")}`);
   }
   return parts.join("\n\n").trim();
 }
 
 export function formatXArticleBodyOnly(project: ArticleProject): string {
+  const isEnglish = project.targetAudience === "en";
   const parts: string[] = [];
   if (project.intro.trim()) {
     parts.push(project.intro.trim());
@@ -210,7 +218,7 @@ export function formatXArticleBodyOnly(project: ArticleProject): string {
     }
     if (sec.imageDataUrl) {
       figCounter += 1;
-      parts.push(formatFigureMarker(figCounter));
+      parts.push(formatFigureMarker(figCounter, isEnglish));
     }
   }
   if (project.cta.trim()) {
@@ -218,7 +226,7 @@ export function formatXArticleBodyOnly(project: ArticleProject): string {
   }
   const keyLinks = (project.firstReplyLinks ?? []).filter(Boolean).slice(0, 3);
   if (keyLinks.length > 0) {
-    parts.push(`参考出处\n${keyLinks.join("\n")}`);
+    parts.push(`${isEnglish ? "References" : "参考出处"}\n${keyLinks.join("\n")}`);
   }
   return parts.join("\n\n").trim();
 }
@@ -232,6 +240,7 @@ function escapeHtml(text: string): string {
 }
 
 export function formatXArticleHtml(project: ArticleProject): string {
+  const isEnglish = project.targetAudience === "en";
   const blocks: string[] = [];
 
   const pushParagraphs = (raw: string) => {
@@ -257,7 +266,7 @@ export function formatXArticleHtml(project: ArticleProject): string {
     }
     if (sec.imageDataUrl) {
       figCounter += 1;
-      blocks.push(`<p>${escapeHtml(formatFigureMarker(figCounter))}</p>`);
+      blocks.push(`<p>${escapeHtml(formatFigureMarker(figCounter, isEnglish))}</p>`);
     }
   }
 
@@ -267,7 +276,7 @@ export function formatXArticleHtml(project: ArticleProject): string {
 
   const keyLinks = (project.firstReplyLinks ?? []).filter(Boolean).slice(0, 3);
   if (keyLinks.length > 0) {
-    blocks.push(`<h2>参考出处</h2>`);
+    blocks.push(`<h2>${isEnglish ? "References" : "参考出处"}</h2>`);
     for (const link of keyLinks) {
       const safe = escapeHtml(link);
       blocks.push(`<p><a href="${safe}">${safe}</a></p>`);

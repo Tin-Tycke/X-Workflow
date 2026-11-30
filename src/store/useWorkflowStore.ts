@@ -82,6 +82,10 @@ export interface WorkflowState {
   commitIntelAndStartDraft: () => void;
   autoFillDraftFromIntel: () => void;
   applyGeneratedDraft: (payload: GeneratedDraftPayload) => void;
+  applyLocalizedVersion: (
+    targetLanguage: TargetAudience,
+    payload: GeneratedDraftPayload & { coverBadge?: string; coverPills?: string }
+  ) => void;
   setMode: (mode: ContentMode) => void;
   updateBrief: (
     patch: Partial<
@@ -685,6 +689,63 @@ export const useWorkflowStore = create<WorkflowState>()(
                 title: payload.coverTitle || payload.activeTitle,
                 subtitle:
                   payload.coverSubtitle || state.project.cover.subtitle,
+              },
+              updatedAt: nowIso(),
+            },
+          };
+        }),
+
+      applyLocalizedVersion: (targetLanguage, payload) =>
+        set((state) => {
+          const prevSections = state.project.sections;
+          const nextSections =
+            payload.sections.length > 0
+              ? payload.sections.map((s, idx) => {
+                  const prev = prevSections[idx];
+                  return {
+                    id: prev?.id || makeSectionId("sec-loc", idx),
+                    heading: s.heading,
+                    content: s.content,
+                    imageCaption: s.imageCaption ?? prev?.imageCaption,
+                    // Preserve all attached section screenshots/diagrams when switching language
+                    imageDataUrl: prev?.imageDataUrl,
+                    imageSourceUrl: prev?.imageSourceUrl,
+                    imageSourceTitle: prev?.imageSourceTitle,
+                    imageIsManual: prev?.imageIsManual,
+                    redBoxCount: prev?.redBoxCount,
+                  };
+                })
+              : prevSections;
+
+          return {
+            undoStack: pushUndo(
+              state.undoStack,
+              targetLanguage === "en" ? "切换英文版前" : "切换中文版前",
+              state.project
+            ),
+            project: {
+              ...state.project,
+              targetAudience: targetLanguage,
+              titleCandidates: payload.titleCandidates.length
+                ? payload.titleCandidates
+                : [payload.activeTitle],
+              activeTitle: payload.activeTitle,
+              titleZhGloss: undefined,
+              intro: payload.intro,
+              introZhGloss: undefined,
+              sections: nextSections,
+              cta: payload.cta,
+              ctaZhGloss: undefined,
+              cover: {
+                ...state.project.cover,
+                title: payload.coverTitle || payload.activeTitle,
+                subtitle:
+                  payload.coverSubtitle ?? state.project.cover.subtitle,
+                badge: payload.coverBadge ?? state.project.cover.badge,
+                pills:
+                  payload.coverPills !== undefined
+                    ? payload.coverPills
+                    : state.project.cover.pills,
               },
               updatedAt: nowIso(),
             },

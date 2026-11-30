@@ -35,6 +35,12 @@ interface IdeateRequest {
     intro: string;
     sections: Array<{ heading: string; content: string; imageCaption?: string }>;
     cta: string;
+    cover?: {
+      title: string;
+      subtitle: string;
+      badge: string;
+      pills?: string;
+    };
   };
 }
 
@@ -315,12 +321,12 @@ export async function POST(request: Request) {
           : "地道简体中文（干练短句，禁用间隔号「·」）";
 
       const prompt = [
-        `请将以下文章完整改写/转换为：${targetDesc}。`,
-        `保持原观点锋利度与信息密度，不要加铺垫和互动式结尾。`,
+        `请将以下文章正文以及 5:2 封面图里的全部文字（包括主标题、副标题、角标、底部小字标签 pills 以及每张配图图注 imageCaption）全部地道改写/转换为：${targetDesc}。`,
+        `保持原观点锋利度与信息密度，不要加铺垫和互动式结尾；封面大标题要简短有力，coverPills 用空格分隔（保留原标签数量）。`,
         "",
         JSON.stringify(body.articlePayload),
         "",
-        `严格只返回同结构 JSON：{"activeTitle":"...","intro":"...","sections":[{"heading":"...","content":"...","imageCaption":"..."}],"cta":"..."}`,
+        `严格只返回同结构 JSON：{"activeTitle":"...","intro":"...","sections":[{"heading":"...","content":"...","imageCaption":"..."}],"cta":"...","coverTitle":"...","coverSubtitle":"...","coverBadge":"...","coverPills":"..."}`,
       ].join("\n");
 
       const raw = await callModel(
@@ -337,6 +343,10 @@ export async function POST(request: Request) {
           imageCaption?: string;
         }>;
         cta?: string;
+        coverTitle?: string;
+        coverSubtitle?: string;
+        coverBadge?: string;
+        coverPills?: string;
       } | null;
 
       if (!parsed?.activeTitle) {
@@ -359,6 +369,19 @@ export async function POST(request: Request) {
               : undefined,
           })),
           cta: sanitizeVoiceText(parsed.cta || ""),
+          coverTitle: parsed.coverTitle
+            ? sanitizeVoiceText(parsed.coverTitle)
+            : sanitizeVoiceText(parsed.activeTitle),
+          coverSubtitle: parsed.coverSubtitle
+            ? sanitizeVoiceText(parsed.coverSubtitle)
+            : undefined,
+          coverBadge: parsed.coverBadge
+            ? sanitizeVoiceText(parsed.coverBadge)
+            : undefined,
+          coverPills:
+            typeof parsed.coverPills === "string"
+              ? sanitizeVoiceText(parsed.coverPills)
+              : undefined,
         },
       });
     }

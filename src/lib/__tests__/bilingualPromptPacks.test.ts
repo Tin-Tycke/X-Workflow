@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { exportToMarkdown } from "@/lib/exporter";
-import { countEnglishWords, runPublishChecks } from "@/lib/publishing";
+import {
+  countEnglishWords,
+  formatFigureMarker,
+  formatXArticleBodyOnly,
+  formatXArticleHtml,
+  runPublishChecks,
+} from "@/lib/publishing";
 import { buildDraftPrompt, parseDraftFromAIResponse } from "@/lib/research";
 import { createSampleProject } from "@/lib/templates";
 import { DEFAULT_AUTHOR } from "@/store/useSettingsStore";
@@ -132,5 +138,78 @@ describe("Bilingual prompt packs, private zhGloss, and bug fixes", () => {
     const md = exportToMarkdown(project, "@Tynric_carter");
     expect(md).toContain("> Author: @Tynric_carter");
     expect(md).not.toContain("> 作者：");
+  });
+
+  it("applyLocalizedVersion translates text + cover title/subtitle/badge/pills while preserving section images and switching figure markers", () => {
+    const store = useWorkflowStore.getState();
+    const fakeImg = "data:image/png;base64,AAAA";
+    useWorkflowStore.setState((s) => ({
+      project: {
+        ...s.project,
+        targetAudience: "zh-CN",
+        titleZhGloss: "旧中文概要",
+        sections: [
+          {
+            id: "sec-img-1",
+            heading: "第一部分",
+            content: "中文内容",
+            imageDataUrl: fakeImg,
+            imageCaption: "旧中文图注",
+            imageSourceUrl: "https://example.com/chart.png",
+          },
+        ],
+        sources: [
+          {
+            url: "https://example.com/agents-production-report",
+            title: "Production Agents Verification Benchmark",
+            supports: "production latency comparison",
+          },
+        ],
+        firstReplyLinks: ["https://example.com/agents-production-report"],
+      },
+    }));
+
+    store.applyLocalizedVersion("en", {
+      titleCandidates: ["Why Agents Break In Production"],
+      activeTitle: "Why Agents Break In Production",
+      intro: "Demo day looks clean until production traffic hits.",
+      sections: [
+        {
+          heading: "Verification is the new bottleneck",
+          content: "Reviewing generated diffs takes longer than writing them.",
+          imageCaption: "Production latency comparison",
+        },
+      ],
+      cta: "Audit your review loop this week.",
+      coverTitle: "Why Agents Break",
+      coverSubtitle: "Real numbers from 30 days in production",
+      coverBadge: "FIELD REPORT",
+      coverPills: "Latency Cost Eval Reliability Scale",
+    });
+
+    const updated = useWorkflowStore.getState().project;
+    expect(updated.targetAudience).toBe("en");
+    expect(updated.titleZhGloss).toBeUndefined();
+    expect(updated.cover.title).toBe("Why Agents Break");
+    expect(updated.cover.subtitle).toBe("Real numbers from 30 days in production");
+    expect(updated.cover.badge).toBe("FIELD REPORT");
+    expect(updated.cover.pills).toBe("Latency Cost Eval Reliability Scale");
+    // Must preserve attached section image and source URL
+    expect(updated.sections[0].imageDataUrl).toBe(fakeImg);
+    expect(updated.sections[0].imageSourceUrl).toBe("https://example.com/chart.png");
+    expect(updated.sections[0].imageCaption).toBe("Production latency comparison");
+
+    // English figure markers and References header
+    expect(formatFigureMarker(1, true)).toBe("(Figure 1)");
+    expect(formatFigureMarker(1, false)).toBe("（图一）");
+
+    const plainBody = formatXArticleBodyOnly(updated);
+    expect(plainBody).toContain("(Figure 1)");
+    expect(plainBody).toContain("References");
+    expect(plainBody).not.toContain("参考出处");
+
+    const htmlBody = formatXArticleHtml(updated);
+    expect(htmlBody).toContain("(Figure 1)");
+    expect(htmlBody).toContain("<h2>References</h2>");
   });
 });

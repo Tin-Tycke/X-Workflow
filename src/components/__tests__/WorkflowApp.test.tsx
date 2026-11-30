@@ -107,16 +107,16 @@ describe("WorkflowApp full 7-upgrade experience", () => {
       screen.getByText("进阶：上传底图 / AI 生图 / 品牌 Logo（选填）")
     ).toBeInTheDocument();
 
-    // Point 7: Step 4 X Articles pack + 简/繁/EN conversion + pre-flight checks
+    // Point 7: Step 4 X Articles pack + CN/EN AI toggle + pre-flight checks
     fireEvent.click(screen.getByText("导出"));
     expect(
       screen.getByText("发稿前核查（social_publishing）")
     ).toBeInTheDocument();
     expect(
-      screen.getByText("面向不同区用户：简 / 繁 / 英文一键转换")
+      screen.getByText("中 / 英文一键 AI 切换（全文 + 5:2 封面图及小字同步更新）")
     ).toBeInTheDocument();
-    fireEvent.click(screen.getByText("即时转繁体"));
-    expect(screen.getByText("全文与封面文字已即时转为繁体中文")).toBeInTheDocument();
+    expect(screen.getByText("AI 切换中文版")).toBeInTheDocument();
+    expect(screen.getByText("AI 切换英文版")).toBeInTheDocument();
     expect(
       screen.getByText(
         "一键去 X 平台写文章（自动分标题 + H2 小标题 + 5:2 封面）"
