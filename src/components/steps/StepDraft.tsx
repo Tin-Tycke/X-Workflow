@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { ScreenshotEditorModal } from "@/components/ScreenshotEditorModal";
+import { finishArticleHandoff } from "@/lib/articleHandoff";
 import {
   extractImagePlaceholders,
   formatEvidencePlaceholder,
@@ -185,6 +186,7 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
         return;
       }
       applyGeneratedDraft(data.draft);
+      await finishArticleHandoff();
     } catch {
       setErrorMsg("网络请求失败 请检查网络或 API Base URL");
     } finally {
@@ -416,16 +418,17 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
     }
   };
 
-  const handleParsePasted = () => {
+  const handleParsePasted = async () => {
     setErrorMsg(null);
     const parsed = parseDraftFromAIResponse(pasteText);
     if (!parsed.ok) {
-      setErrorMsg(parsed.reason);
+      setErrorMsg(`${parsed.reason} 原文仍留在输入框。`);
       return;
     }
     applyGeneratedDraft(parsed.draft);
     setPasteText("");
     setShowPasteBox(false);
+    await finishArticleHandoff();
   };
 
   const handleCopyFirstReplyLinks = async () => {
@@ -604,7 +607,7 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
               </button>
               <button
                 type="button"
-                onClick={handleParsePasted}
+                onClick={() => void handleParsePasted()}
                 className="rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-zinc-800"
               >
                 解析并填充全文

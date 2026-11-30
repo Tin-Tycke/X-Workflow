@@ -47,8 +47,10 @@ export interface WorkflowState {
   undoStack: UndoEntry[];
   webPasteRequested: boolean;
   pendingApiGenerate: boolean;
+  handoffNotice: string | null;
   setWebPasteRequested: (requested: boolean) => void;
   setPendingApiGenerate: (pending: boolean) => void;
+  setHandoffNotice: (notice: string | null) => void;
   beginArticleFromTopic: (
     title: string,
     options?: { requestWebPaste?: boolean }
@@ -228,10 +230,13 @@ export const useWorkflowStore = create<WorkflowState>()(
       undoStack: [],
       webPasteRequested: false,
       pendingApiGenerate: false,
+      handoffNotice: null,
 
       setWebPasteRequested: (webPasteRequested) => set({ webPasteRequested }),
 
       setPendingApiGenerate: (pendingApiGenerate) => set({ pendingApiGenerate }),
+
+      setHandoffNotice: (handoffNotice) => set({ handoffNotice }),
 
       beginArticleFromTopic: (rawTitle, options) =>
         set((state) => {
@@ -258,29 +263,32 @@ export const useWorkflowStore = create<WorkflowState>()(
             angleInput: angle,
             referenceInput: state.project.referenceInput,
           };
-          const autoFilled = buildAutoFilledDraft(base);
           return {
             currentStep: 2,
             webPasteRequested: options?.requestWebPaste ?? true,
             pendingApiGenerate: false,
+            handoffNotice: null,
             undoStack: [],
             project: {
               ...base,
-              titleCandidates: autoFilled.titleCandidates,
-              activeTitle: autoFilled.activeTitle,
-              intro: autoFilled.intro,
-              sections: autoFilled.sections.map((section, idx) => ({
-                id: makeSectionId("sec-topic", idx),
-                heading: section.heading,
-                content: section.content,
-                imageCaption: section.imageCaption,
-              })),
-              cta: autoFilled.cta,
-              firstReplyLinks: autoFilled.firstReplyLinks ?? [],
+              articleStatus: "placeholder",
+              titleCandidates: [title],
+              activeTitle: title,
+              intro: "",
+              sections: [
+                {
+                  id: makeSectionId("sec-topic", 0),
+                  heading: "",
+                  content: "",
+                },
+              ],
+              cta: "",
+              firstReplyLinks: [],
               cover: {
                 ...state.project.cover,
-                title: autoFilled.coverTitle || autoFilled.activeTitle,
-                subtitle: autoFilled.coverSubtitle || angle,
+                title,
+                subtitle: angle,
+                dataUrl: undefined,
               },
               updatedAt: nowIso(),
             },
@@ -574,6 +582,7 @@ export const useWorkflowStore = create<WorkflowState>()(
           return {
             project: {
               ...nextProj,
+              articleStatus: "placeholder",
               titleCandidates: autoFilled.titleCandidates,
               activeTitle: autoFilled.activeTitle,
               intro: autoFilled.intro,
@@ -647,6 +656,7 @@ export const useWorkflowStore = create<WorkflowState>()(
             currentStep: 2,
             project: {
               ...state.project,
+              articleStatus: "placeholder",
               referenceInput: compiled || state.project.referenceInput,
               titleCandidates: autoFilled.titleCandidates,
               activeTitle: autoFilled.activeTitle,
@@ -687,6 +697,7 @@ export const useWorkflowStore = create<WorkflowState>()(
             undoStack: pushUndo(state.undoStack, "自动填初稿前", state.project),
             project: {
               ...state.project,
+              articleStatus: "placeholder",
               referenceInput: compiled || state.project.referenceInput,
               titleCandidates: autoFilled.titleCandidates,
               activeTitle: autoFilled.activeTitle,
@@ -734,6 +745,7 @@ export const useWorkflowStore = create<WorkflowState>()(
             undoStack: pushUndo(state.undoStack, "AI 覆盖全文前", state.project),
             project: {
               ...state.project,
+              articleStatus: "draft",
               referenceInput: compiled || state.project.referenceInput,
               titleCandidates: payload.titleCandidates,
               activeTitle: payload.activeTitle,
@@ -1011,6 +1023,7 @@ export const useWorkflowStore = create<WorkflowState>()(
           undoStack: [],
           webPasteRequested: false,
           pendingApiGenerate: false,
+          handoffNotice: null,
         }),
 
       createBlankProject: (mode) => {
@@ -1020,6 +1033,7 @@ export const useWorkflowStore = create<WorkflowState>()(
           undoStack: [],
           webPasteRequested: false,
           pendingApiGenerate: false,
+          handoffNotice: null,
         });
       },
     }),

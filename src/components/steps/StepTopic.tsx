@@ -16,6 +16,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { TutorialModePanel } from "@/components/steps/TutorialModePanel";
+import { finishArticleHandoff } from "@/lib/articleHandoff";
 import { AI_PROVIDER_IDS, validateProviderConfig } from "@/lib/providers";
 import {
   QUICK_HOTSPOT_TAGS,
@@ -71,7 +72,6 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
     toggleIntelItem,
     addManualIntel,
     setActiveTitle,
-    commitIntelAndStartDraft,
     applyGeneratedDraft,
     beginArticleFromTopic,
     setPendingApiGenerate,
@@ -385,17 +385,28 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
           models: activeModels,
         }),
       });
-      if (res.ok) {
-        const data = (await res.json()) as {
-          items?: IntelItem[];
-          notice?: string;
-        };
-        if (data.items) {
-          setIntelItems(data.items);
-          setExpandedIntelIds({});
-        }
-        setCollectNotice(data.notice || null);
+      if (!res.ok) {
+        setCollectNotice(
+          `搜集失败（HTTP ${res.status}）。没有写入任何未核实的占位情报。`
+        );
+        return;
       }
+      const data = (await res.json()) as {
+        items?: IntelItem[];
+        notice?: string;
+      };
+      if (data.items) {
+        setIntelItems(data.items);
+        setExpandedIntelIds({});
+      }
+      setCollectNotice(
+        data.notice ||
+          (data.items && data.items.length > 0
+            ? null
+            : "公开源没有对上这个选题。没有写入未核实的占位情报。")
+      );
+    } catch {
+      setCollectNotice("搜集请求失败。没有写入任何未核实的占位情报。");
     } finally {
       setCollecting(false);
     }
@@ -447,11 +458,26 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
     }
   };
 
-  const handleWriteTopicNow = () => {
+  const copyPromptForLatestTopic = async () => {
+    const latest = useWorkflowStore.getState().project;
+    const prompt = buildDraftPrompt({ project: latest, author });
+    try {
+      await navigator.clipboard.writeText(prompt);
+    } catch {
+      setGenError("未能写入剪贴板。写稿页里的 Prompt 可以直接选中复制。");
+    }
+  };
+
+  const handleWriteTopicNow = async () => {
     const q = project.searchQuery.trim();
     if (!q) return;
-    beginArticleFromTopic(q, { requestWebPaste: !isApiReady });
-    if (isApiReady) setPendingApiGenerate(true);
+    if (isApiReady) {
+      beginArticleFromTopic(q, { requestWebPaste: false });
+      setPendingApiGenerate(true);
+      return;
+    }
+    beginArticleFromTopic(q, { requestWebPaste: true });
+    await copyPromptForLatestTopic();
   };
 
   const handleParseIntelPaste = () => {
@@ -469,7 +495,16 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
   const handleGenerateFullArticle = async () => {
     setGenError(null);
     if (!isApiReady) {
-      commitIntelAndStartDraft();
+      const topic =
+        project.selectedHotTopic?.title ||
+        project.topicKeyword ||
+        project.searchQuery.trim();
+      if (!topic) {
+        setGenError("先输入选题，再复制 Prompt 到网页版粘贴回填。");
+        return;
+      }
+      beginArticleFromTopic(topic, { requestWebPaste: true });
+      await copyPromptForLatestTopic();
       return;
     }
     setGenerating(true);
@@ -499,6 +534,7 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
         return;
       }
       applyGeneratedDraft(data.draft);
+      await finishArticleHandoff();
     } catch {
       setGenError("网络请求失败 请检查网络或 API Base URL");
     } finally {
@@ -720,7 +756,7 @@ export function StepTopic({ onOpenSettings }: StepTopicProps) {
           <button
             type="button"
             disabled={!project.searchQuery.trim()}
-            onClick={handleWriteTopicNow}
+            onClick={() => void handleWriteTopicNow()}
             className="flex w-full items-center justify-center gap-1.5 rounded-2xl bg-indigo-600 px-4 py-3 text-sm font-medium text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Sparkles className="h-4 w-4" />

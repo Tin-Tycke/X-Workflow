@@ -39,6 +39,7 @@ import { useWorkflowStore } from "@/store/useWorkflowStore";
 export function StepExport() {
   const {
     project,
+    handoffNotice,
     setActiveTitle,
     setIntro,
     setCta,
@@ -504,6 +505,9 @@ export function StepExport() {
             <p className="w-full text-xs text-amber-800">
               发稿核查未通过，已停用填入 X。先写成完整长文后再交接。
             </p>
+          )}
+          {handoffNotice && (
+            <p className="w-full text-xs text-zinc-600">{handoffNotice}</p>
           )}
 
           <button

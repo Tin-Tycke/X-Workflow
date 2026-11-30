@@ -1,6 +1,7 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkflowApp } from "@/components/WorkflowApp";
+import { runPublishChecks } from "@/lib/publishing";
 import { useSettingsStore } from "@/store/useSettingsStore";
 import { useWorkflowStore } from "@/store/useWorkflowStore";
 
@@ -71,13 +72,13 @@ describe("WorkflowApp full 7-upgrade experience", () => {
       screen.getByText("东南亚数据中心算力交付将推迟一个季度")
     ).toBeInTheDocument();
 
-    // Go to Step 2 -> verify Chinese title & non-empty sections are auto-filled immediately
+    // No key: this action opens the prompt paste flow and does not publish a template draft
     fireEvent.click(screen.getByText("带入资料 开始写稿"));
     const filledState = useWorkflowStore.getState().project;
-    expect(/[\u4e00-\u9fa5]/.test(filledState.activeTitle)).toBe(true);
-    expect(filledState.sections.every((s) => s.content.trim().length > 0)).toBe(
-      true
-    );
+    expect(filledState.articleStatus).toBe("placeholder");
+    expect(filledState.topicKeyword).toContain("Nvidia");
+    expect(runPublishChecks(filledState).ready).toBe(false);
+    expect(screen.getByText("网页版 Prompt（可直接选中复制）")).toBeInTheDocument();
     expect(screen.getByText("自动填满中文标题与初稿")).toBeInTheDocument();
     expect(screen.getByText("AI 自动配全篇原图")).toBeInTheDocument();
     expect(screen.getAllByText("续写扩充").length).toBeGreaterThan(0);
@@ -123,6 +124,84 @@ describe("WorkflowApp full 7-upgrade experience", () => {
     expect(project.cta).toContain("写不满判断");
     expect(project.cover.title).toBe("写作流程被压扁");
     expect(project.cover.subtitle).toBe("判断还是得自己下");
+  });
+
+  it("generates from a typed topic in API mode and stays a placeholder without a key", async () => {
+    const topic = "本地模型能不能日更长文";
+    const sentence = "这件事改变的是具体做法，不是又一个新名词。";
+    const body = sentence.repeat(40);
+
+    useSettingsStore.getState().setCollabMode("api");
+    useSettingsStore.getState().updateProvider("google", {
+      apiKey: "test-key-not-a-secret",
+    });
+    const fetchMock = vi.fn(async (url: string) => {
+      if (String(url).includes("/api/ai/generate")) {
+        return new Response(
+          JSON.stringify({
+            draft: {
+              titleCandidates: ["可发布标题"],
+              activeTitle: "可发布标题",
+              intro: sentence.repeat(8),
+              sections: [
+                { heading: "事实", content: body },
+                { heading: "影响", content: body },
+              ],
+              cta: "格局已经改写。",
+              firstReplyLinks: [],
+              coverTitle: "可发布",
+              coverSubtitle: "判断",
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (String(url).includes("/api/tools/find-images")) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            matchedCount: 0,
+            message: "没有对题配图，已留空。发布前需要手动上传。",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response("{}", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<WorkflowApp />);
+    fireEvent.change(screen.getByPlaceholderText(/输入关键词搜热点/), {
+      target: { value: topic },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "就用这个选题写长文" }));
+
+    await waitFor(() => {
+      expect(useWorkflowStore.getState().project.activeTitle).toBe("可发布标题");
+    });
+    expect(useWorkflowStore.getState().currentStep).toBe(4);
+    expect(useWorkflowStore.getState().project.articleStatus).toBe("draft");
+    expect(useWorkflowStore.getState().project.intro).not.toContain("【提纲占位，尚未成稿】");
+    expect(
+      fetchMock.mock.calls.some((call) => String(call[0]).includes("/api/ai/generate"))
+    ).toBe(true);
+    expect(useWorkflowStore.getState().handoffNotice).toContain("已留空");
+
+    vi.unstubAllGlobals();
+    cleanup();
+    useSettingsStore.getState().resetAllSettings();
+    useWorkflowStore.getState().resetToSample();
+
+    render(<WorkflowApp />);
+    fireEvent.change(screen.getByPlaceholderText(/输入关键词搜热点/), {
+      target: { value: topic },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "就用这个选题写长文" }));
+    const placeholder = useWorkflowStore.getState().project;
+    expect(placeholder.articleStatus).toBe("placeholder");
+    expect(placeholder.activeTitle).toBe(topic);
+    expect(runPublishChecks(placeholder).ready).toBe(false);
+    expect(screen.getAllByText("网页版 Prompt（可直接选中复制）").length).toBeGreaterThan(0);
   });
 
   it("renders Step 3 multi-layout/font 5:2 cover and Step 4 X Articles local asset pack", () => {
