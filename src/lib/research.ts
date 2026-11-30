@@ -1079,8 +1079,8 @@ function parseLabeledDraft(raw: string): GeneratedDraftPayload | null {
   const flushSection = () => {
     if (!section) return;
     sections.push({
-      heading: sanitizeVoiceText(section.heading),
-      content: sanitizeVoiceText(section.lines.join("\n")),
+      heading: section.heading.trim(),
+      content: section.lines.join("\n"),
     });
     section = null;
   };
@@ -1197,8 +1197,8 @@ function parseLabeledDraft(raw: string): GeneratedDraftPayload | null {
   flushSection();
 
   if (!sawStructure) return null;
-  const activeTitle = sanitizeVoiceText(title || candidates[0] || "");
-  const cleanedCandidates = [activeTitle, ...candidates.map((item) => sanitizeVoiceText(item))]
+  const activeTitle = (title || candidates[0] || "").trim();
+  const cleanedCandidates = [activeTitle, ...candidates.map((item) => item.trim())]
     .map((item) => item.trim())
     .filter(Boolean);
   const uniqueCandidates = Array.from(new Set(cleanedCandidates));
@@ -1211,14 +1211,12 @@ function parseLabeledDraft(raw: string): GeneratedDraftPayload | null {
   return {
     titleCandidates: uniqueCandidates.length > 0 ? uniqueCandidates : [finalTitle],
     activeTitle: finalTitle,
-    intro: sanitizeVoiceText(intro.join("\n")),
+    intro: intro.join("\n").trim(),
     sections: usableSections,
-    cta: sanitizeVoiceText(cta.join("\n")),
+    cta: cta.join("\n").trim(),
     firstReplyLinks: Array.from(new Set(links)),
-    coverTitle: coverTitle.length ? sanitizeVoiceText(coverTitle.join(" ")) : undefined,
-    coverSubtitle: coverSubtitle.length
-      ? sanitizeVoiceText(coverSubtitle.join(" "))
-      : undefined,
+    coverTitle: coverTitle.length ? coverTitle.join(" ").trim() : undefined,
+    coverSubtitle: coverSubtitle.length ? coverSubtitle.join(" ").trim() : undefined,
   };
 }
 

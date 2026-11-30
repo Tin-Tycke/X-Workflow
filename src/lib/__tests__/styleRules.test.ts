@@ -60,6 +60,9 @@ describe("voice rules & anti-AI-slop linter", () => {
     );
     expect(tiedQuestion.map((warning) => warning.rule)).not.toContain("结尾收束规范");
 
+    expect(sanitizeVoiceText("Para one.\n\nPara two still stands.")).toBe(
+      "Para one.\n\nPara two still stands."
+    );
     const cleaned = sanitizeVoiceText("Let's dive in. Gemini's toolchain change is the story.");
     expect(cleaned.toLowerCase()).not.toContain("dive in");
     expect(cleaned).toContain("Gemini's toolchain change is the story");

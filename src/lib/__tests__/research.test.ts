@@ -127,6 +127,7 @@ describe("research, ranked Chinese summaries, and 4-type angle helpers", () => {
     expect(parsed.draft.activeTitle).toContain("先说人话");
     expect(parsed.draft.activeTitle).toContain("·");
     expect(parsed.draft.intro).toContain("不得不说");
+    expect(parsed.draft.sections[0].content).toBe("直接落到场景 · 实测结论");
   });
 
   it("compiles selected intel and builds 5-dimension intel prompt", () => {
@@ -399,6 +400,23 @@ https://example.com/news`);
       false
     );
     expect(draft.intro).toContain("贴回来");
+  });
+
+  it("keeps blank lines between paragraphs when parsing a draft", () => {
+    const raw = JSON.stringify({
+      activeTitle: "The harness decides the score",
+      intro: "First line of the intro.\n\nSecond line of the intro.",
+      sections: [
+        { heading: "One", content: "Paragraph one stays.\n\nParagraph two stays." },
+        { heading: "Two", content: "This section has its own claim." },
+        { heading: "Three", content: "This section closes the spine." },
+      ],
+      cta: "Check the harness before you switch models.",
+    });
+    const parsed = parseDraftFromAIResponse(raw);
+    if (!parsed.ok) throw new Error(parsed.reason);
+    expect(parsed.draft.intro).toBe("First line of the intro.\n\nSecond line of the intro.");
+    expect(parsed.draft.sections[0].content).toBe("Paragraph one stays.\n\nParagraph two stays.");
   });
 
   it("keeps the model's DeepMind and Google News links and does not backfill other intel", () => {

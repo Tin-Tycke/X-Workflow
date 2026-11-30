@@ -51,16 +51,23 @@ const FORMULA_OPENERS =
   /^(?:here(?:'|’)s the thing|let(?:'|’)s dive in|that(?:'|’)s the real unlock|it(?:'|’)s important to note|in conclusion|in summary|certainly!|as an ai language model|let that sink in|read that again|on tuesday|in a statement)[:\s,—-]*/i;
 
 export function sanitizeVoiceText(text: string): string {
-  let out = text.replace(/·/g, " ");
-  for (const pattern of FORBIDDEN_OPENERS) {
-    out = out.replace(pattern, "");
-  }
-  out = out
-    .split(/(?<=[.!?])\s+|\n+/)
-    .map((sentence) => sentence.replace(FORMULA_OPENERS, ""))
-    .filter((sentence) => sentence.trim())
-    .join(" ");
-  return out.replace(/[ \t]{2,}/g, " ").trim();
+  return text
+    .replace(/·/g, " ")
+    .split(/(\n+)/)
+    .map((part) => {
+      if (/^\n+$/.test(part)) return part;
+      return part
+        .split(/(?<=[.!?])\s+/)
+        .map((sentence) => {
+          let next = sentence;
+          for (const pattern of FORBIDDEN_OPENERS) next = next.replace(pattern, "");
+          return next.replace(FORMULA_OPENERS, "").replace(/[ \t]{2,}/g, " ").trim();
+        })
+        .filter(Boolean)
+        .join(" ");
+    })
+    .join("")
+    .trim();
 }
 
 export function countEnglishAiCluster(section: string): number {
