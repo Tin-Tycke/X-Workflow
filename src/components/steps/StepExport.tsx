@@ -27,6 +27,7 @@ import {
   formatFigureMarker,
   formatXArticleBodyOnly,
   formatXArticleHtml,
+  buildXExtensionPayload,
   formatXPostBody,
   runPublishChecks,
 } from "@/lib/publishing";
@@ -38,11 +39,14 @@ import { useWorkflowStore } from "@/store/useWorkflowStore";
 export function StepExport() {
   const {
     project,
+    handoffNotice,
     setActiveTitle,
+    updateCover,
     setIntro,
     setCta,
     updateSection,
     convertProjectScript,
+    setTargetAudience,
     applyGeneratedDraft,
     setStep,
   } = useWorkflowStore();
@@ -103,6 +107,10 @@ export function StepExport() {
         content: sanitizeVoiceText(sec.content),
       });
     }
+    updateCover({
+      title: sanitizeVoiceText(project.cover.title),
+      subtitle: sanitizeVoiceText(project.cover.subtitle),
+    });
   };
 
   const handleAiLocalize = async (targetLanguage: "zh-CN" | "zh-TW" | "en") => {
@@ -129,6 +137,7 @@ export function StepExport() {
             model: currentProvider.model,
           },
           voiceRules: author.voiceRules,
+          targetAudience: targetLanguage,
           articlePayload: {
             activeTitle: project.activeTitle,
             intro: project.intro,
@@ -149,6 +158,7 @@ export function StepExport() {
         setLocalizeNotice(data.error || "跨区转换失败");
         return;
       }
+      setTargetAudience(targetLanguage);
       applyGeneratedDraft(data.localized);
       setStep(4);
       setLocalizeNotice(
@@ -215,6 +225,8 @@ export function StepExport() {
     bodyPlain: string;
     coverDataUrl?: string;
     firstReplyLinks?: string[];
+    bodyImages?: Array<{ filename: string; dataUrl: string; marker: string }>;
+    autoFilled: false;
   }) => {
     return new Promise<boolean>((resolve) => {
       let settled = false;
@@ -243,14 +255,9 @@ export function StepExport() {
       void handleExportLocalAssetPack();
     }
     // 2. Push structured payload to Chrome extension and wait for storage ack (with 500ms fallback) in parallel with clipboard copy
+    const extensionPayload = buildXExtensionPayload(project, xBodyHtml, xBodyOnly);
     await Promise.all([
-      pushPayloadToExtensionAndWait({
-        title: project.activeTitle.trim(),
-        bodyHtml: xBodyHtml,
-        bodyPlain: xBodyOnly,
-        coverDataUrl,
-        firstReplyLinks: project.firstReplyLinks ?? [],
-      }),
+      pushPayloadToExtensionAndWait(extensionPayload),
       copyRichArticleBody(),
     ]);
     // 3. Open X Articles composer after storage write is confirmed
@@ -477,7 +484,7 @@ export function StepExport() {
               一键去 X 平台写文章（自动分标题 + H2 小标题 + 5:2 封面）
             </h3>
             <p className="mt-1 text-xs text-zinc-600">
-              已升级为 **富文本 HTML 复制**（粘贴到「开始撰写」自动识别 H2 小标题与分段），加载本机 Chrome 扩展后可全自动填入标题、正文与 5:2 封面。
+              这一步会填入标题、正文、封面和配图。还差一步：在 X 的页面上点发布。配图如果没自动插上，需要你手动上传。
             </p>
           </div>
           <span
@@ -496,13 +503,20 @@ export function StepExport() {
           <button
             type="button"
             onClick={() => void handleCopyAndOpenXArticles()}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 px-4 py-2 text-xs font-medium text-white transition hover:bg-zinc-800"
+            disabled={!report.ready}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 px-4 py-2 text-xs font-medium text-white transition hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            {extensionReady
-              ? "一键全自动填入 X 文章"
-              : "复制富文本正文并去 X 写文章"}
+            填入编辑器，配图可能需手动上传，需在 X 上自行点发布
             <ExternalLink className="h-3.5 w-3.5" />
           </button>
+          {!report.ready && (
+            <p className="w-full text-xs text-amber-800">
+              发稿核查未通过，已停用填入 X。先写成完整长文后再交接。
+            </p>
+          )}
+          {handoffNotice && (
+            <p className="w-full text-xs text-zinc-600">{handoffNotice}</p>
+          )}
 
           <button
             type="button"
@@ -609,7 +623,7 @@ export function StepExport() {
             <ol className="mt-2 list-decimal space-y-1 pl-4 text-[11px] leading-relaxed text-zinc-500">
               <li>在 Chrome 地址栏打开 <code className="rounded bg-zinc-100 px-1 text-zinc-800">chrome://extensions</code>，打开右上角「开发者模式」。</li>
               <li>点击「加载已解压的扩展程序」，选择项目里的 <code className="rounded bg-zinc-100 px-1 text-zinc-800">X-Workflow/chrome-extension</code> 文件夹。</li>
-              <li>刷新本页后上方会变为「自动填稿扩展已连接」，点「一键全自动填入 X 文章」即可全自动填完。</li>
+              <li>刷新本页后上方会变为「自动填稿扩展已连接」。填入成功也要在 X 上自行点发布；配图失败时不会被记成已自动完成。</li>
             </ol>
           </details>
         )}

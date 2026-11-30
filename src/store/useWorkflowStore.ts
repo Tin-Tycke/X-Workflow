@@ -6,8 +6,13 @@ import {
   buildAngleOptions,
   buildAutoFilledDraft,
   buildDefaultFormatSuggestions,
+  buildQueryTopic,
+  clipTopicLabel,
+  alignDraftSources,
   compileIntelToReference,
   getDefaultHotTopics,
+  stripAuthorGloss,
+  preferChineseTopicLabel,
   type GeneratedDraftPayload,
 } from "@/lib/research";
 import {
@@ -15,7 +20,7 @@ import {
   convertToTraditional,
   type TargetAudience,
 } from "@/lib/scriptConvert";
-import { createSampleProject, getContentModeMeta } from "@/lib/templates";
+import { createSampleProject, defaultSectionsForAudience, getContentModeMeta } from "@/lib/templates";
 import type {
   AngleOption,
   ArticleProject,
@@ -42,6 +47,16 @@ export interface WorkflowState {
   project: ArticleProject;
   drafts: ArticleProject[];
   undoStack: UndoEntry[];
+  webPasteRequested: boolean;
+  pendingApiGenerate: boolean;
+  handoffNotice: string | null;
+  setWebPasteRequested: (requested: boolean) => void;
+  setPendingApiGenerate: (pending: boolean) => void;
+  setHandoffNotice: (notice: string | null) => void;
+  beginArticleFromTopic: (
+    title: string,
+    options?: { requestWebPaste?: boolean }
+  ) => void;
   setStep: (step: WorkflowStep) => void;
   setTrack: (track: WorkflowTrack) => void;
   updateTutorialMeta: (patch: {
@@ -92,6 +107,7 @@ export interface WorkflowState {
   setActiveTitle: (title: string) => void;
   setIntro: (intro: string) => void;
   setCta: (cta: string) => void;
+  setFirstReplyLinks: (links: string[]) => void;
   removeFirstReplyLink: (url: string) => void;
   setBodyImages: (images: BodyImageItem[]) => void;
   removeBodyImage: (id: string) => void;
@@ -215,6 +231,82 @@ export const useWorkflowStore = create<WorkflowState>()(
       project: createSampleProject(),
       drafts: [],
       undoStack: [],
+      webPasteRequested: false,
+      pendingApiGenerate: false,
+      handoffNotice: null,
+
+      setWebPasteRequested: (webPasteRequested) => set({ webPasteRequested }),
+
+      setPendingApiGenerate: (pendingApiGenerate) => set({ pendingApiGenerate }),
+
+      setHandoffNotice: (handoffNotice) => set({ handoffNotice }),
+
+      beginArticleFromTopic: (rawTitle, options) =>
+        set((state) => {
+          const title = rawTitle.trim();
+          if (!title) return state;
+          const topic = buildQueryTopic(title);
+          const label = preferChineseTopicLabel(topic.title, topic.zhSummary);
+          const english = state.project.targetAudience === "en";
+          const angle = english
+            ? `Take a clear side on "${clipTopicLabel(label, 80)}" and use only facts you can point to.`
+            : `就「${clipTopicLabel(label, 36)}」直接下判断，只写能核实的事实`;
+          const base: ArticleProject = {
+            ...state.project,
+            track: "news",
+            mode: "industry-news",
+            topicStage: "research",
+            searchQuery: title,
+            selectedHotTopic: topic,
+            topicKeyword: title,
+            hotTopics: [
+              topic,
+              ...(state.project.hotTopics ?? []).filter((item) => item.title !== title),
+            ].slice(0, 18),
+            angleOptions: buildAngleOptions(label),
+            formatSuggestions: buildDefaultFormatSuggestions(label),
+            selectedAngle: angle,
+            angleInput: angle,
+            intelItems: [],
+            referenceInput: "",
+          };
+          return {
+            currentStep: 2,
+            webPasteRequested: options?.requestWebPaste ?? true,
+            pendingApiGenerate: false,
+            handoffNotice: null,
+            undoStack: [],
+            project: {
+              ...base,
+              articleStatus: "placeholder",
+              titleCandidates: [title],
+              activeTitle: title,
+              intro: "",
+              sections: english
+                ? defaultSectionsForAudience("industry-news", "en").map((section, idx) => ({
+                    id: makeSectionId("sec-topic", idx),
+                    heading: section.heading,
+                    content: "",
+                  }))
+                : [
+                    {
+                      id: makeSectionId("sec-topic", 0),
+                      heading: "",
+                      content: "",
+                    },
+                  ],
+              cta: "",
+              firstReplyLinks: [],
+              cover: {
+                ...state.project.cover,
+                title,
+                subtitle: "",
+                dataUrl: undefined,
+              },
+              updatedAt: nowIso(),
+            },
+          };
+        }),
 
       setStep: (currentStep) => set({ currentStep }),
 
@@ -348,9 +440,8 @@ export const useWorkflowStore = create<WorkflowState>()(
                 ...state.project.cover,
                 layout: "outline-pills",
                 theme: "pure-white",
-                title: payload.coverTitle || payload.activeTitle,
-                subtitle:
-                  payload.coverSubtitle || state.project.cover.subtitle,
+                title: payload.activeTitle,
+                subtitle: payload.coverSubtitle || "",
                 pills: "前置准备 实操步骤 避坑指南",
               },
               updatedAt: nowIso(),
@@ -359,13 +450,31 @@ export const useWorkflowStore = create<WorkflowState>()(
         }),
 
       setTargetAudience: (targetAudience) =>
-        set((state) => ({
-          project: {
-            ...state.project,
-            targetAudience,
-            updatedAt: nowIso(),
-          },
-        })),
+        set((state) => {
+          const chineseHeadings = new Set(
+            getContentModeMeta(state.project.mode).defaultSections.map((section) => section.heading)
+          );
+          const untouched = state.project.sections.every(
+            (section) => !section.content.trim() && (!section.heading.trim() || chineseHeadings.has(section.heading))
+          );
+          const sections =
+            targetAudience === "en" && untouched
+              ? defaultSectionsForAudience(state.project.mode, "en").map((section, idx) => ({
+                  id: state.project.sections[idx]?.id ?? makeSectionId("sec-en", idx),
+                  heading: section.heading,
+                  content: "",
+                  zhGloss: state.project.sections[idx]?.zhGloss,
+                }))
+              : state.project.sections;
+          return {
+            project: {
+              ...state.project,
+              targetAudience,
+              sections,
+              updatedAt: nowIso(),
+            },
+          };
+        }),
 
       convertProjectScript: (target) =>
         set((state) => {
@@ -466,17 +575,20 @@ export const useWorkflowStore = create<WorkflowState>()(
         })),
 
       pickHotTopic: (topic) =>
-        set((state) => ({
-          project: {
-            ...state.project,
-            selectedHotTopic: topic,
-            topicKeyword: topic.title,
-            angleOptions: buildAngleOptions(topic.title),
-            formatSuggestions: buildDefaultFormatSuggestions(topic.title),
-            topicStage: "angle",
-            updatedAt: nowIso(),
-          },
-        })),
+        set((state) => {
+          const label = preferChineseTopicLabel(topic.title, topic.zhSummary);
+          return {
+            project: {
+              ...state.project,
+              selectedHotTopic: topic,
+              topicKeyword: topic.title,
+              angleOptions: buildAngleOptions(label),
+              formatSuggestions: buildDefaultFormatSuggestions(label),
+              topicStage: "angle",
+              updatedAt: nowIso(),
+            },
+          };
+        }),
 
       pickAngle: (angle) =>
         set((state) => ({
@@ -500,6 +612,7 @@ export const useWorkflowStore = create<WorkflowState>()(
           return {
             project: {
               ...nextProj,
+              articleStatus: "placeholder",
               titleCandidates: autoFilled.titleCandidates,
               activeTitle: autoFilled.activeTitle,
               intro: autoFilled.intro,
@@ -513,7 +626,7 @@ export const useWorkflowStore = create<WorkflowState>()(
               firstReplyLinks: autoFilled.firstReplyLinks ?? [],
               cover: {
                 ...state.project.cover,
-                title: autoFilled.coverTitle || autoFilled.activeTitle,
+                title: autoFilled.activeTitle,
                 subtitle:
                   autoFilled.coverSubtitle || state.project.cover.subtitle,
               },
@@ -573,6 +686,7 @@ export const useWorkflowStore = create<WorkflowState>()(
             currentStep: 2,
             project: {
               ...state.project,
+              articleStatus: "placeholder",
               referenceInput: compiled || state.project.referenceInput,
               titleCandidates: autoFilled.titleCandidates,
               activeTitle: autoFilled.activeTitle,
@@ -592,7 +706,7 @@ export const useWorkflowStore = create<WorkflowState>()(
               ),
               cover: {
                 ...state.project.cover,
-                title: autoFilled.coverTitle || autoFilled.activeTitle,
+                title: autoFilled.activeTitle,
                 subtitle:
                   autoFilled.coverSubtitle || state.project.cover.subtitle,
               },
@@ -613,6 +727,7 @@ export const useWorkflowStore = create<WorkflowState>()(
             undoStack: pushUndo(state.undoStack, "自动填初稿前", state.project),
             project: {
               ...state.project,
+              articleStatus: "placeholder",
               referenceInput: compiled || state.project.referenceInput,
               titleCandidates: autoFilled.titleCandidates,
               activeTitle: autoFilled.activeTitle,
@@ -632,7 +747,7 @@ export const useWorkflowStore = create<WorkflowState>()(
               ),
               cover: {
                 ...state.project.cover,
-                title: autoFilled.coverTitle || autoFilled.activeTitle,
+                title: autoFilled.activeTitle,
                 subtitle:
                   autoFilled.coverSubtitle || state.project.cover.subtitle,
               },
@@ -647,36 +762,37 @@ export const useWorkflowStore = create<WorkflowState>()(
           const intelLinks = (state.project.intelItems ?? [])
             .filter((i) => i.selected && i.url)
             .map((i) => i.url as string);
-          const mergedLinks = selectKeySourceLinks(
-            [...(payload.firstReplyLinks ?? []), ...intelLinks],
-            state.project.selectedHotTopic?.title ||
-              state.project.topicKeyword ||
-              payload.activeTitle,
-            state.project.selectedHotTopic?.url,
-            3
-          );
+          const brief = [compiled, ...intelLinks].filter(Boolean).join("\n");
+          const aligned = alignDraftSources(payload, brief);
+          const english = state.project.targetAudience === "en";
+          const draft = english ? aligned : stripAuthorGloss(aligned);
           return {
             currentStep: 2,
             undoStack: pushUndo(state.undoStack, "AI 覆盖全文前", state.project),
             project: {
               ...state.project,
+              articleStatus: "draft",
               referenceInput: compiled || state.project.referenceInput,
-              titleCandidates: payload.titleCandidates,
-              activeTitle: payload.activeTitle,
-              intro: payload.intro,
-              sections: payload.sections.map((s, idx) => ({
+              titleCandidates: draft.titleCandidates,
+              activeTitle: draft.activeTitle,
+              titleZhGloss: english ? draft.titleZhGloss : undefined,
+              intro: draft.intro,
+              introZhGloss: english ? draft.introZhGloss : undefined,
+              sections: draft.sections.map((s, idx) => ({
                 id: `sec-ai-${idx + 1}-${Date.now()}`,
                 heading: s.heading,
                 content: s.content,
                 imageCaption: s.imageCaption,
+                zhGloss: english ? s.zhGloss : undefined,
+                paragraphs: s.paragraphs,
               })),
-              cta: payload.cta,
-              firstReplyLinks: mergedLinks,
+              cta: draft.cta,
+              ctaZhGloss: english ? draft.ctaZhGloss : undefined,
+              firstReplyLinks: draft.firstReplyLinks ?? [],
               cover: {
                 ...state.project.cover,
-                title: payload.coverTitle || payload.activeTitle,
-                subtitle:
-                  payload.coverSubtitle || state.project.cover.subtitle,
+                title: draft.activeTitle,
+                subtitle: draft.coverSubtitle || "",
               },
               updatedAt: nowIso(),
             },
@@ -720,7 +836,9 @@ export const useWorkflowStore = create<WorkflowState>()(
         set((state) => ({
           project: {
             ...state.project,
+            articleStatus: "draft",
             activeTitle,
+            cover: { ...state.project.cover, title: activeTitle },
             updatedAt: nowIso(),
           },
         })),
@@ -729,6 +847,7 @@ export const useWorkflowStore = create<WorkflowState>()(
         set((state) => ({
           project: {
             ...state.project,
+            articleStatus: "draft",
             intro,
             updatedAt: nowIso(),
           },
@@ -738,7 +857,17 @@ export const useWorkflowStore = create<WorkflowState>()(
         set((state) => ({
           project: {
             ...state.project,
+            articleStatus: "draft",
             cta,
+            updatedAt: nowIso(),
+          },
+        })),
+
+      setFirstReplyLinks: (links) =>
+        set((state) => ({
+          project: {
+            ...state.project,
+            firstReplyLinks: links,
             updatedAt: nowIso(),
           },
         })),
@@ -794,6 +923,7 @@ export const useWorkflowStore = create<WorkflowState>()(
         set((state) => ({
           project: {
             ...state.project,
+            articleStatus: "draft",
             sections: state.project.sections.map((section) =>
               section.id === id ? { ...section, ...patch } : section
             ),
@@ -935,6 +1065,9 @@ export const useWorkflowStore = create<WorkflowState>()(
           currentStep: 1,
           project: createSampleProject(),
           undoStack: [],
+          webPasteRequested: false,
+          pendingApiGenerate: false,
+          handoffNotice: null,
         }),
 
       createBlankProject: (mode) => {
@@ -942,6 +1075,9 @@ export const useWorkflowStore = create<WorkflowState>()(
           currentStep: 1,
           project: buildBlankProject(mode),
           undoStack: [],
+          webPasteRequested: false,
+          pendingApiGenerate: false,
+          handoffNotice: null,
         });
       },
     }),

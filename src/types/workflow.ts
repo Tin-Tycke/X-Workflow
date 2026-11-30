@@ -84,6 +84,8 @@ export interface HotTopic {
   channel: Exclude<TrendChannel, "all">;
   url?: string;
   heat?: string;
+  /** Curated offline card. Do not show a fake recommendation score. */
+  offline?: boolean;
 }
 
 export type AngleType = "praise" | "oppose" | "review" | "life";
@@ -140,11 +142,22 @@ export interface TopicCandidate {
   keyPoints: string[];
 }
 
+export interface ArticleParagraph {
+  id: string;
+  text: string;
+  zhGloss?: string;
+  imageCaption?: string;
+}
+
 export interface ArticleSection {
   id: string;
   heading: string;
   content: string;
   imageCaption?: string;
+  /** Author-only Simplified Chinese gloss. Never export or publish. */
+  zhGloss?: string;
+  headingZhGloss?: string;
+  paragraphs?: ArticleParagraph[];
   imageDataUrl?: string;
   imageSourceUrl?: string;
   imageSourceTitle?: string;
@@ -228,9 +241,14 @@ export interface ArticleProject {
   selectedTopicId: string | null;
   titleCandidates: string[];
   activeTitle: string;
+  titleZhGloss?: string;
   intro: string;
+  introZhGloss?: string;
   sections: ArticleSection[];
   cta: string;
+  ctaZhGloss?: string;
+  /** placeholder = local scaffold, not a finished article. draft = parsed or API-written. */
+  articleStatus?: "placeholder" | "draft";
   firstReplyLinks: string[];
   bodyImages?: BodyImageItem[];
   cover: CoverConfig;

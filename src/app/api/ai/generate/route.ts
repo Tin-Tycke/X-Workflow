@@ -1,21 +1,21 @@
 import { NextResponse } from "next/server";
-import { parseDraftFromAIResponse } from "@/lib/research";
-import { DEFAULT_VOICE_RULES } from "@/lib/styleRules";
+import {
+  AI_GENERATE_TIMEOUT_MS,
+  alignDraftSources,
+  httpStatusForDraftParse,
+  parseDraftFromAIResponse,
+  stripAuthorGloss,
+  voiceRulesForAudience,
+} from "@/lib/research";
+import { SYSTEM_PROMPT_EN, SYSTEM_PROMPT_ZH } from "@/lib/styleRules";
 import type { ProviderConfig } from "@/types/workflow";
 
 interface GenerateRequestBody {
   provider: Pick<ProviderConfig, "id" | "protocol" | "apiKey" | "baseUrl" | "model">;
   prompt: string;
   voiceRules?: string;
+  targetAudience?: "zh-CN" | "zh-TW" | "en";
 }
-
-const SYSTEM_BASE = `你正在代笔一位极其厌恶 AI 腔的中文 X 科技博主。
-核心红线：
-1. 说人话，句子短，干练直接，绝对禁止任何 AI 腔、铺垫表态（如「先说人话」「不得不说」「值得关注的是」）。
-2. 全文严禁使用间隔号「·」，分隔一律用空格。
-3. 第一人称视角，只写基于真实核实素材的内容，绝不编造体验和数字。
-4. 禁止整齐分点（一、二、三或 1. 2. 3. 排比），机制落到具体场景举例。
-5. 结尾用冷静判断收束，禁止「我打算……」和「评论区聊聊」「你怎么看」这类互动提问。`;
 
 async function callGemini(
   provider: GenerateRequestBody["provider"],
@@ -37,7 +37,7 @@ async function callGemini(
         temperature: 0.65,
       },
     }),
-    signal: AbortSignal.timeout(45000),
+    signal: AbortSignal.timeout(AI_GENERATE_TIMEOUT_MS),
   });
 
   if (!res.ok) {
@@ -77,7 +77,7 @@ async function callOpenAICompatible(
       ],
       temperature: 0.65,
     }),
-    signal: AbortSignal.timeout(45000),
+    signal: AbortSignal.timeout(AI_GENERATE_TIMEOUT_MS),
   });
 
   if (!res.ok) {
@@ -101,9 +101,11 @@ export async function POST(request: Request) {
       );
     }
 
-    const systemInstruction = `${SYSTEM_BASE}\n\n${
-      body.voiceRules?.trim() || DEFAULT_VOICE_RULES
-    }`;
+    const rules = voiceRulesForAudience(body.targetAudience, body.voiceRules || "");
+    const systemInstruction =
+      body.targetAudience === "en"
+        ? `${SYSTEM_PROMPT_EN}\n\n${rules}`
+        : `${SYSTEM_PROMPT_ZH}\n\n${rules}`;
 
     const rawText =
       body.provider.protocol === "gemini"
@@ -114,13 +116,15 @@ export async function POST(request: Request) {
             systemInstruction
           );
 
-    const draft = parseDraftFromAIResponse(rawText);
-    if (!draft) {
+    const parsed = parseDraftFromAIResponse(rawText);
+    if (!parsed.ok) {
       return NextResponse.json(
-        { error: "AI 返回内容为空，请重试。", rawText },
-        { status: 502 }
+        { error: parsed.reason, rawText: parsed.raw },
+        { status: httpStatusForDraftParse(parsed) }
       );
     }
+    const aligned = alignDraftSources(parsed.draft, body.prompt || "");
+    const draft = body.targetAudience === "en" ? aligned : stripAuthorGloss(aligned);
 
     return NextResponse.json({ draft, rawText });
   } catch (err) {
