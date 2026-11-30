@@ -158,6 +158,23 @@ export function preferChineseTopicLabel(
   return topic;
 }
 
+export const QUALITY_TEST_TOPIC =
+  "How Gemini's latest models are changing the developer toolchain";
+
+export function buildTopicRefinements(title: string, summary?: string): string[] {
+  const clean = title.trim();
+  if (!clean) return [];
+  const gist = (summary || "")
+    .replace(/就写这个选题[\s\S]*$/, "")
+    .trim();
+  const stake = gist && !/[\u4e00-\u9fa5]/.test(gist)
+    ? `The stake: ${gist.split(/[.。]/)[0]}`.slice(0, 180)
+    : `What changes for developers: ${clean}`;
+  return Array.from(
+    new Set([clean, stake, `The part people are missing about ${clean}`].map((item) => item.trim()))
+  ).slice(0, 3);
+}
+
 export function buildQueryTopic(query: string): HotTopic {
   const title = query.trim();
   return {

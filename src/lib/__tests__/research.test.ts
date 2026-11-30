@@ -7,6 +7,8 @@ import {
   buildDraftPrompt,
   buildIntelPrompt,
   buildQueryTopic,
+  buildTopicRefinements,
+  QUALITY_TEST_TOPIC,
   compileIntelToReference,
   getDefaultHotTopics,
   isResearchSnippetRelevant,
@@ -164,6 +166,13 @@ describe("research, ranked Chinese summaries, and 4-type angle helpers", () => {
     expect(draft.intro.length).toBeGreaterThan(20);
     expect(draft.sections.every((s) => s.content.trim().length > 10)).toBe(true);
     expect(draft.firstReplyLinks).toContain("https://example.com/1");
+  });
+
+  it("offers a few English refinements and keeps the original title", () => {
+    const options = buildTopicRefinements(QUALITY_TEST_TOPIC, "Gemini now sits in the editor.");
+    expect(options[0]).toBe(QUALITY_TEST_TOPIC);
+    expect(options.length).toBeGreaterThan(1);
+    expect(options.every((item) => !/[\u4e00-\u9fa5]/.test(item))).toBe(true);
   });
 
   it("keeps a typed topic ahead of unrelated live headlines", () => {

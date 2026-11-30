@@ -12,87 +12,31 @@ describe("WorkflowApp full 7-upgrade experience", () => {
     useWorkflowStore.getState().resetToSample();
   });
 
-  it("walks through macro tags, 7 channels, 4 angle types, collapsible intel, and section actions", () => {
+  it("recommends a topic, refines it, and does not publish a template", () => {
     render(<WorkflowApp />);
-
-    // Point 1 & 2: Macro tags + 7 non-overlapping channels + Chinese summary
-    expect(screen.getByText("AI 模型")).toBeInTheDocument();
-    expect(screen.getByText("时政")).toBeInTheDocument();
-    expect(screen.getByText("股市财经")).toBeInTheDocument();
-    expect(screen.getByText("英文区")).toBeInTheDocument();
-    expect(screen.getByText("中文区")).toBeInTheDocument();
-    expect(screen.getByText("YouTube")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Reddit" })).toBeInTheDocument();
-    expect(screen.getByText("X-Grok")).toBeInTheDocument();
-
-    // Pick a topic -> Point 3: 4 tailored angle types
+    expect(screen.getByText("建议先写")).toBeInTheDocument();
+    expect(screen.getByText("面向英文区")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("面向英文区"));
     fireEvent.click(
       screen.getByText("Nvidia hits pause on chip shipments to Southeast Asia")
     );
-    expect(screen.getByText("推荐 看好")).toBeInTheDocument();
-    expect(screen.getByText("对立 质疑")).toBeInTheDocument();
-    expect(screen.getByText("测评 对比 教程")).toBeInTheDocument();
-    expect(screen.getByText("结合生活 个人影响")).toBeInTheDocument();
-
-    // Skip angle -> Format suggestions with AI tailor, auto-pick, and custom format input
-    fireEvent.click(screen.getByText("不写方向 交给 AI"));
-    expect(screen.getByText("热点深度长文（高流量主推）")).toBeInTheDocument();
-    expect(screen.getByText("AI 结合方向定制形态")).toBeInTheDocument();
-    expect(screen.getByText("AI 自动选最佳形态")).toBeInTheDocument();
-    expect(screen.getByText("AI 主推")).toBeInTheDocument();
-    expect(
-      screen.getByPlaceholderText(
-        "或者自定义形态与结构（如：先对比数据再算成本账，做成深度测评长文）..."
-      )
-    ).toBeInTheDocument();
-
-    // Pick format -> Point 4: Multi-model research & collapsible intel
-    fireEvent.click(screen.getByText("热点深度长文（高流量主推）"));
-    expect(screen.getByText("多模型全面搜集资料")).toBeInTheDocument();
-    expect(screen.getByText("Grok X 扒料")).toBeInTheDocument();
-
-    // Add manual intel -> verify it renders collapsed by default and expands on click
-    fireEvent.click(screen.getByText("手动补充"));
-    fireEvent.change(
-      screen.getByPlaceholderText("出处标题（如 X 正方/反方帖子 原文报道）"),
-      { target: { value: "反方供应链风险分析" } }
-    );
-    fireEvent.change(
-      screen.getByPlaceholderText("粘贴你核实过的事实 正反观点或数据..."),
-      { target: { value: "东南亚数据中心算力交付将推迟一个季度" } }
-    );
-    fireEvent.click(screen.getByText("加入情报库"));
-
-    expect(screen.getByText("反方供应链风险分析")).toBeInTheDocument();
-    expect(
-      screen.queryByText("东南亚数据中心算力交付将推迟一个季度")
-    ).not.toBeInTheDocument();
-    fireEvent.click(screen.getByText("反方供应链风险分析"));
-    expect(
-      screen.getByText("东南亚数据中心算力交付将推迟一个季度")
-    ).toBeInTheDocument();
-
-    // No key: this action opens the prompt paste flow and does not publish a template draft
-    fireEvent.click(screen.getByText("带入资料 开始写稿"));
-    const filledState = useWorkflowStore.getState().project;
-    expect(filledState.articleStatus).toBe("placeholder");
-    expect(filledState.topicKeyword).toContain("Nvidia");
-    expect(runPublishChecks(filledState).ready).toBe(false);
+    expect(screen.getByText("把题目收束成一句")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "题目定了，生成英文长文" }));
+    const filled = useWorkflowStore.getState().project;
+    expect(filled.articleStatus).toBe("placeholder");
+    expect(filled.topicKeyword).toContain("Nvidia");
+    expect(filled.targetAudience).toBe("en");
+    expect(runPublishChecks(filled).ready).toBe(false);
     expect(screen.getByText("网页版 Prompt（可直接选中复制）")).toBeInTheDocument();
-    expect(screen.getByText("自动填满中文标题与初稿")).toBeInTheDocument();
-    expect(screen.getByText("AI 自动配全篇原图")).toBeInTheDocument();
-    expect(screen.getAllByText("续写扩充").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("加我的观点").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("换一版").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("配图 / 脱敏").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("只重写这一段").length).toBeGreaterThan(0);
   });
 
   it("turns a typed topic into a draft and fills a labeled web-AI paste", () => {
     render(<WorkflowApp />);
-    fireEvent.change(screen.getByPlaceholderText(/输入关键词搜热点/), {
+    fireEvent.change(screen.getByPlaceholderText(/自己写一个题目/), {
       target: { value: "Grok 4.5 对创作者写作流程的影响" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "写成英文区长文" }));
+    fireEvent.click(screen.getByRole("button", { name: "用这个题目生成" }));
 
     expect(useWorkflowStore.getState().currentStep).toBe(2);
     expect(useWorkflowStore.getState().project.topicKeyword).toBe(
@@ -171,10 +115,10 @@ describe("WorkflowApp full 7-upgrade experience", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<WorkflowApp />);
-    fireEvent.change(screen.getByPlaceholderText(/输入关键词搜热点/), {
+    fireEvent.change(screen.getByPlaceholderText(/自己写一个题目/), {
       target: { value: topic },
     });
-    fireEvent.click(screen.getByRole("button", { name: "写成英文区长文" }));
+    fireEvent.click(screen.getByRole("button", { name: "用这个题目生成" }));
 
     await waitFor(() => {
       expect(useWorkflowStore.getState().project.activeTitle).toBe("可发布标题");
@@ -193,10 +137,10 @@ describe("WorkflowApp full 7-upgrade experience", () => {
     useWorkflowStore.getState().resetToSample();
 
     render(<WorkflowApp />);
-    fireEvent.change(screen.getByPlaceholderText(/输入关键词搜热点/), {
+    fireEvent.change(screen.getByPlaceholderText(/自己写一个题目/), {
       target: { value: topic },
     });
-    fireEvent.click(screen.getByRole("button", { name: "写成英文区长文" }));
+    fireEvent.click(screen.getByRole("button", { name: "用这个题目生成" }));
     const placeholder = useWorkflowStore.getState().project;
     expect(placeholder.articleStatus).toBe("placeholder");
     expect(placeholder.activeTitle).toBe(topic);
@@ -208,7 +152,9 @@ describe("WorkflowApp full 7-upgrade experience", () => {
     render(<WorkflowApp />);
 
     // Point 6: Step 3 streamlined 5:2 cover studio (6 typography layouts + collapsible extras)
-    fireEvent.click(screen.getByText("视觉"));
+    fireEvent.click(screen.getByText("配图"));
+    expect(screen.getByRole("button", { name: "生成配图" })).toBeInTheDocument();
+    fireEvent.click(screen.getByText("微调封面"));
     expect(screen.getByText("双色大字+五色药丸")).toBeInTheDocument();
     expect(screen.getByText("纯白极简+描边标签")).toBeInTheDocument();
     expect(screen.getByText("暗夜双栏大字")).toBeInTheDocument();
@@ -226,7 +172,7 @@ describe("WorkflowApp full 7-upgrade experience", () => {
     ).toBeInTheDocument();
 
     // Point 7: Step 4 X Articles pack + 简/繁/EN conversion + pre-flight checks
-    fireEvent.click(screen.getByText("导出"));
+    fireEvent.click(screen.getByText("发布"));
     expect(
       screen.getByText("发稿前核查（social_publishing）")
     ).toBeInTheDocument();

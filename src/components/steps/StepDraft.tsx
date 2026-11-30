@@ -92,17 +92,22 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
   const [showPasteBox, setShowPasteBox] = useState(false);
   const [pasteText, setPasteText] = useState("");
   const [titleGlossMap, setTitleGlossMap] = useState<Record<string, string>>({});
+  const [sectionPasteId, setSectionPasteId] = useState<string | null>(null);
+  const [sectionPaste, setSectionPaste] = useState("");
 
   const draftPrompt = buildDraftPrompt({ project, author });
 
   // Auto-fetch concise Chinese gloss for English main/candidate titles so user can verify direction at a glance
   useEffect(() => {
     const titlesToCheck = [
+      project.intro,
+      ...project.sections.map((section) => section.content),
+      project.cta,
       project.activeTitle,
-      ...(project.titleCandidates ?? []),
     ]
-      .map((t) => t.trim())
-      .filter((t) => needsChineseTranslation(t) && !titleGlossMap[t]);
+      .map((t) => t.trim().slice(0, 220))
+      .filter((t) => needsChineseTranslation(t) && !titleGlossMap[t])
+      .slice(0, 8);
 
     if (titlesToCheck.length === 0) return;
 
@@ -124,7 +129,7 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
     return () => {
       cancelled = true;
     };
-  }, [project.activeTitle, project.titleCandidates, titleGlossMap]);
+  }, [project.activeTitle, project.intro, project.cta, project.sections, titleGlossMap]);
 
   const combinedText = [
     project.activeTitle,
@@ -412,6 +417,21 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
     } finally {
       setSectionBusyId(null);
     }
+  };
+
+  const applySectionReplacement = (sectionId: string, raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    const parsed = parseDraftFromAIResponse(trimmed);
+    const next = parsed.ok
+      ? parsed.draft.sections.find((section) => section.content.trim())?.content ||
+        parsed.draft.intro
+      : trimmed.replace(/^(段落|正文|content)\s*[:：]\s*/i, "");
+    if (!next.trim()) return;
+    pushUndoSnapshot("重写这一段前");
+    updateSection(sectionId, { content: next.trim() });
+    setSectionPasteId(null);
+    setSectionPaste("");
   };
 
   const handleCopyPrompt = async () => {
@@ -722,6 +742,11 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
           placeholder="第一句直接摆判断或内容..."
           className="w-full rounded-xl border border-zinc-200 bg-zinc-50/50 px-3.5 py-3 text-sm leading-relaxed text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
         />
+        {titleGlossMap[project.intro.trim().slice(0, 220)] && (
+          <p className="text-xs text-indigo-700">
+            中文大意：{titleGlossMap[project.intro.trim().slice(0, 220)]}
+          </p>
+        )}
       </section>
 
       {/* Sections with Continue / Add Opinion / Rewrite / Screenshot Redaction */}
@@ -801,6 +826,11 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
                   placeholder="具体场景举例讲清机制与影响..."
                   className="w-full rounded-xl border border-zinc-200 bg-zinc-50/40 px-3.5 py-3 text-sm leading-relaxed text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
                 />
+                {titleGlossMap[section.content.trim().slice(0, 220)] && (
+                  <p className="text-xs text-indigo-700">
+                    中文大意：{titleGlossMap[section.content.trim().slice(0, 220)]}
+                  </p>
+                )}
 
                 {/* Per-section AI & Screenshot Actions */}
                 <div className="flex flex-wrap items-center gap-2">
@@ -849,6 +879,21 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
 
                   <button
                     type="button"
+                    onClick={() => {
+                      if (isApiReady) {
+                        void handleSectionAssist(section.id, "rewrite");
+                        return;
+                      }
+                      setSectionPasteId(section.id);
+                      setSectionPaste("");
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-medium text-indigo-700"
+                  >
+                    只重写这一段
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => setScreenshotSectionId(section.id)}
                     className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
                   >
@@ -878,6 +923,25 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
                     插入证据图占位
                   </button>
                 </div>
+
+                {sectionPasteId === section.id && (
+                  <div className="space-y-2 rounded-lg border border-indigo-200 bg-indigo-50/40 p-2">
+                    <textarea
+                      rows={4}
+                      value={sectionPaste}
+                      onChange={(event) => setSectionPaste(event.target.value)}
+                      placeholder="只贴这一段的新英文，不会覆盖其他段落"
+                      className="w-full rounded-lg border border-zinc-200 bg-white px-2 py-1.5 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => applySectionReplacement(section.id, sectionPaste)}
+                      className="rounded-lg bg-zinc-900 px-3 py-1.5 text-xs text-white"
+                    >
+                      替换这一段
+                    </button>
+                  </div>
+                )}
 
                 {/* Inline My Opinion Input */}
                 {showOpinionInput && (
