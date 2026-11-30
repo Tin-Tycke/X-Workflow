@@ -33,12 +33,31 @@ const FORBIDDEN_OPENERS = [
   /^值得关注的是[：:，,\s]*/gm,
 ];
 
+const ENGLISH_CLICHE_PATTERNS = [
+  /\blet's dive in\b/gi,
+  /\bdelve(?: into)?\b/gi,
+  /\bit's worth noting(?: that)?\b/gi,
+  /\bin today's (?:fast-paced |digital )?world\b/gi,
+  /\bin conclusion\b/gi,
+  /\bgame[- ]changer\b/gi,
+  /\bunlock the potential\b/gi,
+  /\bcutting-edge\b/gi,
+  /\btapestry\b/gi,
+  /\bplethora\b/gi,
+  /\bfurthermore\b/gi,
+  /\bmoreover\b/gi,
+  /\bever-evolving landscape\b/gi,
+];
+
 export function sanitizeVoiceText(text: string): string {
   let out = text.replace(/·/g, " ");
   for (const pattern of FORBIDDEN_OPENERS) {
     out = out.replace(pattern, "");
   }
-  return out.replace(/[ \t]{2,}/g, " ").trim();
+  for (const pattern of ENGLISH_CLICHE_PATTERNS) {
+    out = out.replace(pattern, "");
+  }
+  return out.replace(/[ \t]{2,}/g, " ").replace(/\s+([,.])/g, "$1").trim();
 }
 
 export interface VoiceLintWarning {
@@ -64,6 +83,17 @@ export function checkVoiceViolations(text: string): VoiceLintWarning[] {
     warnings.push({
       rule: "结尾收束规范",
       detail: "结尾出现互动式提问或「我打算」表态，建议改为冷静结论收束",
+    });
+  }
+  if (
+    ENGLISH_CLICHE_PATTERNS.some((pattern) => {
+      pattern.lastIndex = 0;
+      return pattern.test(text);
+    })
+  ) {
+    warnings.push({
+      rule: "英文套话",
+      detail: "检测到 delve、dive in、game-changer、in conclusion 一类空话，可一键删掉后重写那一句",
     });
   }
   return warnings;

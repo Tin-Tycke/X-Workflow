@@ -41,6 +41,7 @@ export function StepExport() {
     project,
     handoffNotice,
     setActiveTitle,
+    updateCover,
     setIntro,
     setCta,
     updateSection,
@@ -105,6 +106,10 @@ export function StepExport() {
         content: sanitizeVoiceText(sec.content),
       });
     }
+    updateCover({
+      title: sanitizeVoiceText(project.cover.title),
+      subtitle: sanitizeVoiceText(project.cover.subtitle),
+    });
   };
 
   const handleAiLocalize = async (targetLanguage: "zh-CN" | "zh-TW" | "en") => {

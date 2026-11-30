@@ -240,6 +240,11 @@ describe("social_publishing pre-flight checks", () => {
       content: "Reuters reported a pause in some shipments. ".repeat(80),
     }));
     project.cta = "Delivered compute is the scarce thing.";
+    project.cover = {
+      ...project.cover,
+      title: "Shipments paused",
+      subtitle: "Compute got harder to buy",
+    };
     expect(countArticleWords(project)).toBeGreaterThanOrEqual(900);
     expect(runPublishChecks(project).items.find((item) => item.id === "en-citations")?.passed).toBe(
       false

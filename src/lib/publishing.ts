@@ -195,22 +195,86 @@ export function countArticleWords(project: ArticleProject): number {
     .filter((word) => /[A-Za-z0-9]/.test(word)).length;
 }
 
+const BLOCKED_SOURCE_HOSTS = /(^|\.)example\.(com|org|net)$|localhost|127\.0\.0\.1/i;
+
+export function isPlausiblePublicUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    if (!parsed.hostname.includes(".")) return false;
+    if (parsed.hostname.includes("news.google.com")) return false;
+    if (BLOCKED_SOURCE_HOSTS.test(parsed.hostname)) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function collectCitationLinks(project: ArticleProject, max = 3): string[] {
-  const pool = [
-    ...(project.firstReplyLinks ?? []),
+  const articleText = [
+    project.topicKeyword,
+    project.selectedHotTopic?.title,
+    project.selectedHotTopic?.zhSummary,
+    project.activeTitle,
+    project.intro,
+    ...project.sections.map((section) => `${section.heading} ${section.content}`),
+    project.cta,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const titled = [
+    ...(project.firstReplyLinks ?? []).map((url) => ({ url, title: "" })),
     ...(project.intelItems ?? [])
       .filter((item) => item.selected && item.url)
-      .map((item) => item.url as string),
+      .map((item) => ({
+        url: item.url as string,
+        title: `${item.title} ${item.snippet}`,
+      })),
   ];
   const links: string[] = [];
-  for (const raw of pool) {
-    const url = raw.trim();
-    if (!/^https?:\/\//i.test(url) || url.includes("news.google.com")) continue;
-    if (links.includes(url)) continue;
+  for (const item of titled) {
+    const url = item.url.trim();
+    if (!isPlausiblePublicUrl(url) || links.includes(url)) continue;
+    if (
+      !isSourceRelevantToTopic({
+        url,
+        title: item.title,
+        topicContext: articleText,
+      })
+    ) {
+      continue;
+    }
     links.push(url);
     if (links.length >= max) break;
   }
   return links;
+}
+
+export function findHollowSections(project: ArticleProject): string[] {
+  return project.sections.flatMap((section, index) => {
+    const words = (section.content || "")
+      .split(/\s+/)
+      .filter((word) => /[A-Za-z0-9]/.test(word)).length;
+    const label = section.heading.trim() || `第 ${index + 1} 节`;
+    return words > 0 && words < 40 ? [label] : [];
+  });
+}
+
+export function englishFieldLanguageIssues(project: ArticleProject): string[] {
+  const fields: Array<[string, string]> = [
+    ["标题", project.activeTitle || ""],
+    ["引言", project.intro || ""],
+    ...project.sections.flatMap((section, index) => [
+      [`第 ${index + 1} 节标题`, section.heading || ""] as [string, string],
+      [`第 ${index + 1} 节正文`, section.content || ""] as [string, string],
+    ]),
+    ["结尾", project.cta || ""],
+    ["封面标题", project.cover?.title || ""],
+    ["封面副标题", project.cover?.subtitle || ""],
+  ];
+  return fields
+    .filter(([, text]) => (text.match(/[\u4e00-\u9fa5]/g) ?? []).length >= 4)
+    .map(([name]) => name);
 }
 
 export function countArticleChars(project: ArticleProject): number {
@@ -404,6 +468,14 @@ export function isCaptionComplete(caption?: string): {
 } {
   const text = (caption ?? "").trim();
   if (!text) return { ok: false, reason: "缺少图注" };
+  if (
+    /建议截取|建议配|证据图|待补充|图片说明|placeholder|caption here|\btodo\b|\btbd\b/i.test(
+      text
+    )
+  ) {
+    return { ok: false, reason: "图注是占位说明" };
+  }
+  if (text.length < 8) return { ok: false, reason: "图注过短" };
   if (/(\.\.\.|…)$/.test(text)) {
     return { ok: false, reason: "图注以省略号截断" };
   }
@@ -427,8 +499,13 @@ export function runPublishChecks(project: ArticleProject): PublishCheckReport {
   const violations = checkVoiceViolations(body);
 
   const hasMiddleDot = violations.some((v) => v.rule === "禁用间隔号");
-  const hasAiSlop = violations.some((v) => v.rule === "禁止铺垫表态");
+  const hasAiSlop = violations.some((v) => v.rule === "禁止铺垫表态" || v.rule === "英文套话");
   const hasBadEnding = violations.some((v) => v.rule === "结尾收束规范");
+  const hollowSections = (project.targetAudience ?? "zh-CN") === "en"
+    ? findHollowSections(project)
+    : [];
+  const mixedEnglishFields =
+    (project.targetAudience ?? "zh-CN") === "en" ? englishFieldLanguageIssues(project) : [];
   const longEnough = charCount >= X_ARTICLE_LIMITS.bodyMin;
   const withinBodyLimit = charCount <= X_ARTICLE_LIMITS.bodyMax;
   const titleLength = (project.activeTitle || "").trim().length;
@@ -516,7 +593,7 @@ export function runPublishChecks(project: ArticleProject): PublishCheckReport {
       passed: !hasAiSlop,
       severity: "error",
       detail: hasAiSlop
-        ? "检测到「先说人话」「不得不说」等套话，请删除"
+        ? "检测到中文或英文套话，请点一键去 AI 腔后重写那一句"
         : "通过 开场干练直接",
     },
     {
@@ -610,6 +687,28 @@ export function runPublishChecks(project: ArticleProject): PublishCheckReport {
   ];
 
   if ((project.targetAudience ?? "zh-CN") === "en") {
+    items.push(
+      {
+        id: "en-idiomatic",
+        label: "标题、正文、结尾和封面都是英文",
+        passed: mixedEnglishFields.length === 0,
+        severity: "error",
+        detail:
+          mixedEnglishFields.length === 0
+            ? "通过 标题、引言、段落、结尾和封面没有中文句"
+            : `这些字段里混进了中文：${mixedEnglishFields.join("、")}`,
+      },
+      {
+        id: "hollow-sections",
+        label: "没有过短的空段",
+        passed: hollowSections.length === 0,
+        severity: "error",
+        detail:
+          hollowSections.length === 0
+            ? "通过 各节都有展开"
+            : `这些段落不足 40 个词，不能当正文：${hollowSections.join("、")}`,
+      }
+    );
     const words = countArticleWords(project);
     const citations = collectCitationLinks(project);
     items.push(

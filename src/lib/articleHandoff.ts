@@ -1,5 +1,11 @@
 import { renderCoverDataUrl } from "@/lib/coverSnapshot";
-import { collectCitationLinks, selectKeySourceLinks, runPublishChecks } from "@/lib/publishing";
+import { isSourceRelevantToTopic } from "@/lib/imageExtract";
+import {
+  collectCitationLinks,
+  isCaptionComplete,
+  selectKeySourceLinks,
+  runPublishChecks,
+} from "@/lib/publishing";
 import { validateProviderConfig } from "@/lib/providers";
 import { buildDraftPrompt, type GeneratedDraftPayload } from "@/lib/research";
 import { useSettingsStore } from "@/store/useSettingsStore";
@@ -71,8 +77,24 @@ export async function attachSourceImages(
     }
     const matches = data.sectionMatches ?? {};
     let count = 0;
+    let skipped = 0;
+    const topicText = `${topic} ${project.intro} ${project.sections
+      .map((section) => `${section.heading} ${section.content}`)
+      .join(" ")}`;
     for (const [sectionId, match] of Object.entries(matches)) {
       if (!match?.dataUrl) continue;
+      const section = project.sections.find((item) => item.id === sectionId);
+      const captionOk = isCaptionComplete(match.caption).ok;
+      const relevant = isSourceRelevantToTopic({
+        url: match.sourceUrl,
+        title: `${match.sourceTitle} ${match.caption}`,
+        topicContext: `${section?.heading || ""} ${section?.content || ""} ${topicText}`,
+        primaryUrl: project.selectedHotTopic?.url,
+      });
+      if (!captionOk || !relevant) {
+        skipped += 1;
+        continue;
+      }
       count += 1;
       updateSection(sectionId, {
         imageDataUrl: match.dataUrl,
@@ -83,9 +105,12 @@ export async function attachSourceImages(
       });
     }
     if (count === 0) {
-      return data.message || "没有对题配图，已留空。发布前需要手动上传。";
+      const why = skipped
+        ? `找到 ${skipped} 张图，但图注不完整或和正文对不上，已留空。`
+        : data.message || "没有对题配图，已留空。发布前需要手动上传。";
+      return why;
     }
-    return data.message || `已挂上 ${count} 张配图，请核对后再发布。`;
+    return data.message || `已挂上 ${count} 张对题配图，请核对后再发布。`;
   } catch {
     return "配图请求失败，已留空。发布前需要手动上传。";
   }

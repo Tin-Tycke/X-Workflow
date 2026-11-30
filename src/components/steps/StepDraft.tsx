@@ -60,6 +60,7 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
     undoLastChange,
     autoFillDraftFromIntel,
     applyGeneratedDraft,
+    updateCover,
   } = useWorkflowStore();
 
   const { collabMode, activeProvider, providers, author } = useSettingsStore();
@@ -149,6 +150,10 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
         content: sanitizeVoiceText(sec.content),
       });
     }
+    updateCover({
+      title: sanitizeVoiceText(project.cover.title),
+      subtitle: sanitizeVoiceText(project.cover.subtitle),
+    });
   };
 
   const handleApiGenerate = async () => {

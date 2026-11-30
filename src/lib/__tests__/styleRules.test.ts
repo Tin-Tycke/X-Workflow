@@ -35,4 +35,15 @@ describe("voice rules & anti-AI-slop linter", () => {
       checkVoiceViolations("这件事严重在入口被操作系统直接接管 第三方工具活不下去")
     ).toEqual([]);
   });
+
+  it("detects English clichés and strips them without touching the claim", () => {
+    const dirty =
+      "Let's dive in. It's worth noting that Gemini's toolchain change is the story, not a game-changer slogan.";
+    const warnings = checkVoiceViolations(dirty);
+    expect(warnings.map((warning) => warning.rule)).toContain("英文套话");
+    const clean = sanitizeVoiceText(dirty);
+    expect(clean.toLowerCase()).not.toContain("dive in");
+    expect(clean.toLowerCase()).not.toContain("game-changer");
+    expect(clean).toContain("Gemini's toolchain change is the story");
+  });
 });
