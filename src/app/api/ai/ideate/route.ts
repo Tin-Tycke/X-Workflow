@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { DEFAULT_VOICE_RULES, sanitizeVoiceText } from "@/lib/styleRules";
 import type { ProviderConfig } from "@/types/workflow";
 
+export const maxDuration = 60;
+
 interface IdeateRequest {
   task:
     | "angles-and-formats"

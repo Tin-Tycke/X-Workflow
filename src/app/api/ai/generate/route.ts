@@ -7,6 +7,8 @@ import { parseDraftFromAIResponse } from "@/lib/research";
 import { DEFAULT_VOICE_RULES } from "@/lib/styleRules";
 import type { ProviderConfig } from "@/types/workflow";
 
+export const maxDuration = 60;
+
 interface GenerateRequestBody {
   provider: Pick<ProviderConfig, "id" | "protocol" | "apiKey" | "baseUrl" | "model">;
   prompt: string;
