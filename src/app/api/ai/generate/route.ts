@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
-import { parseDraftFromAIResponse } from "@/lib/research";
+import {
+  AI_GENERATE_TIMEOUT_MS,
+  httpStatusForDraftParse,
+  parseDraftFromAIResponse,
+} from "@/lib/research";
 import { DEFAULT_VOICE_RULES } from "@/lib/styleRules";
 import type { ProviderConfig } from "@/types/workflow";
 
@@ -37,7 +41,7 @@ async function callGemini(
         temperature: 0.65,
       },
     }),
-    signal: AbortSignal.timeout(45000),
+    signal: AbortSignal.timeout(AI_GENERATE_TIMEOUT_MS),
   });
 
   if (!res.ok) {
@@ -77,7 +81,7 @@ async function callOpenAICompatible(
       ],
       temperature: 0.65,
     }),
-    signal: AbortSignal.timeout(45000),
+    signal: AbortSignal.timeout(AI_GENERATE_TIMEOUT_MS),
   });
 
   if (!res.ok) {
@@ -114,15 +118,15 @@ export async function POST(request: Request) {
             systemInstruction
           );
 
-    const draft = parseDraftFromAIResponse(rawText);
-    if (!draft) {
+    const parsed = parseDraftFromAIResponse(rawText);
+    if (!parsed.ok) {
       return NextResponse.json(
-        { error: "AI 返回内容为空，请重试。", rawText },
-        { status: 502 }
+        { error: parsed.reason, rawText: parsed.raw },
+        { status: httpStatusForDraftParse(parsed) }
       );
     }
 
-    return NextResponse.json({ draft, rawText });
+    return NextResponse.json({ draft: parsed.draft, rawText });
   } catch (err) {
     const message = err instanceof Error ? err.message : "调用 AI 接口失败";
     return NextResponse.json({ error: message }, { status: 500 });

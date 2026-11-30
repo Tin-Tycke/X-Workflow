@@ -175,15 +175,15 @@ export async function POST(request: Request) {
       rawText = data.choices?.[0]?.message?.content ?? "";
     }
 
-    const draft = parseDraftFromAIResponse(rawText);
-    if (!draft) {
+    const parsed = parseDraftFromAIResponse(rawText);
+    if (!parsed.ok) {
       return NextResponse.json(
-        { error: "AI 返回教程解析失败，请重试" },
+        { error: parsed.reason, rawText: parsed.raw },
         { status: 502 }
       );
     }
 
-    return NextResponse.json({ ok: true, draft });
+    return NextResponse.json({ ok: true, draft: parsed.draft });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "生成实操教程失败" },

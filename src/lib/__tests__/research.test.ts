@@ -11,6 +11,8 @@ import {
   getDefaultHotTopics,
   isResearchSnippetRelevant,
   mergeTrendResults,
+  AI_GENERATE_TIMEOUT_MS,
+  httpStatusForDraftParse,
   parseDraftFromAIResponse,
   parseIntelFromAIResponse,
   parseRssItems,
@@ -87,8 +89,9 @@ describe("research, ranked Chinese summaries, and 4-type angle helpers", () => {
       firstReplyLinks: ["https://openai.com/news/"],
     });
     const parsed = parseDraftFromAIResponse(raw);
-    expect(parsed?.activeTitle).toBe("OpenAI 新动向");
-    expect(parsed?.intro).toBe("这事比想象严重");
+    if (!parsed.ok) throw new Error(parsed.reason);
+    expect(parsed.draft.activeTitle).toBe("OpenAI 新动向");
+    expect(parsed.draft.intro).toBe("这事比想象严重");
   });
 
   it("compiles selected intel and builds 5-dimension intel prompt", () => {
@@ -194,18 +197,19 @@ describe("research, ranked Chinese summaries, and 4-type angle helpers", () => {
 参考链接：
 https://example.com/grok`;
     const parsed = parseDraftFromAIResponse(raw);
-    expect(parsed?.activeTitle).toBe("Grok 4.5 把写长文的步骤压到一次对话里");
-    expect(parsed?.intro).toBe("模型变强之后，卡住创作者的不是没词，是没有判断。");
-    expect(parsed?.sections.map((section) => section.heading)).toEqual([
+    if (!parsed.ok) throw new Error(parsed.reason);
+    expect(parsed.draft.activeTitle).toBe("Grok 4.5 把写长文的步骤压到一次对话里");
+    expect(parsed.draft.intro).toBe("模型变强之后，卡住创作者的不是没词，是没有判断。");
+    expect(parsed.draft.sections.map((section) => section.heading)).toEqual([
       "写作流程被压成一次对话",
       "质量没有跟着变好",
     ]);
-    expect(parsed?.sections[1].content).toBe("更长的段落不等于更有用。");
-    expect(parsed?.cta).toBe("模型能把结构写满，写不满判断。");
-    expect(parsed?.coverTitle).toBe("写作流程被压扁");
-    expect(parsed?.coverSubtitle).toBe("判断还是得自己下");
-    expect(parsed?.titleCandidates).toContain("创作者不该再自己排结构了");
-    expect(parsed?.firstReplyLinks).toEqual(["https://example.com/grok"]);
+    expect(parsed.draft.sections[1].content).toBe("更长的段落不等于更有用。");
+    expect(parsed.draft.cta).toBe("模型能把结构写满，写不满判断。");
+    expect(parsed.draft.coverTitle).toBe("写作流程被压扁");
+    expect(parsed.draft.coverSubtitle).toBe("判断还是得自己下");
+    expect(parsed.draft.titleCandidates).toContain("创作者不该再自己排结构了");
+    expect(parsed.draft.firstReplyLinks).toEqual(["https://example.com/grok"]);
   });
 
   it("still splits the intro when the label is glued to the previous line or uses a small colon", () => {
@@ -216,18 +220,31 @@ https://example.com/grok`;
 判断仍然得自己下。
 结尾：模型能把结构写满，写不满判断。`;
     const parsed = parseDraftFromAIResponse(raw);
-    expect(parsed?.intro).toBe("模型变强之后，卡住的是判断。");
-    expect(parsed?.titleCandidates).toContain("创作者不该再自己排结构了");
-    expect(parsed?.titleCandidates.some((title) => title.includes("引言"))).toBe(false);
-    expect(parsed?.cta).toBe("模型能把结构写满，写不满判断。");
+    if (!parsed.ok) throw new Error(parsed.reason);
+    expect(parsed.draft.intro).toBe("模型变强之后，卡住的是判断。");
+    expect(parsed.draft.titleCandidates).toContain("创作者不该再自己排结构了");
+    expect(parsed.draft.titleCandidates.some((title) => title.includes("引言"))).toBe(false);
+    expect(parsed.draft.cta).toBe("模型能把结构写满，写不满判断。");
   });
 
   it("repairs trailing commas in fenced draft JSON", () => {
     const raw = "```json\n{\"activeTitle\":\"能解析\",\"intro\":\"开头\",\"sections\":[{\"heading\":\"事实\",\"content\":\"内容\",}],\"cta\":\"收束\",}\n```";
     const parsed = parseDraftFromAIResponse(raw);
-    expect(parsed?.activeTitle).toBe("能解析");
-    expect(parsed?.sections[0].heading).toBe("事实");
-    expect(parsed?.cta).toBe("收束");
+    if (!parsed.ok) throw new Error(parsed.reason);
+    expect(parsed.draft.activeTitle).toBe("能解析");
+    expect(parsed.draft.sections[0].heading).toBe("事实");
+    expect(parsed.draft.cta).toBe("收束");
+  });
+
+  it("returns failure and keeps the original text when sections are missing", () => {
+    const raw = "标题：只有标题\n引言：没有段落。";
+    const parsed = parseDraftFromAIResponse(raw);
+    expect(parsed.ok).toBe(false);
+    if (parsed.ok) return;
+    expect(parsed.raw).toBe(raw);
+    expect(parsed.reason).toContain("原文已保留");
+    expect(httpStatusForDraftParse(parsed)).toBe(502);
+    expect(AI_GENERATE_TIMEOUT_MS).toBeGreaterThanOrEqual(90_000);
   });
 
   it("parses a web research dump into intel items and ignores unmatched headlines", () => {

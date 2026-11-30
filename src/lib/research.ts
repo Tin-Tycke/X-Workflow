@@ -582,26 +582,53 @@ export function buildDraftPrompt(params: {
   ].join("\n");
 }
 
-export function parseDraftFromAIResponse(
-  raw: string
-): GeneratedDraftPayload | null {
+export interface DraftParseSuccess {
+  ok: true;
+  draft: GeneratedDraftPayload;
+}
+
+export interface DraftParseFailure {
+  ok: false;
+  raw: string;
+  reason: string;
+}
+
+export type DraftParseResult = DraftParseSuccess | DraftParseFailure;
+
+/** Long-form generation often exceeds 45s. Two minutes leaves room for a 1500–2500 character article. */
+export const AI_GENERATE_TIMEOUT_MS = 120_000;
+
+export function isCompleteParsedDraft(draft: GeneratedDraftPayload): boolean {
+  const title = draft.activeTitle.trim();
+  if (!title || title === "未命名草稿") return false;
+  return draft.sections.some((section) => section.content.trim().length > 0);
+}
+
+export function parseDraftFromAIResponse(raw: string): DraftParseResult {
   const trimmed = raw.trim();
-  if (!trimmed) return null;
+  if (!trimmed) {
+    return { ok: false, raw, reason: "内容为空，未写入文稿。" };
+  }
 
   const fromJson = parseDraftJson(trimmed);
-  if (fromJson) return fromJson;
+  if (fromJson && isCompleteParsedDraft(fromJson)) {
+    return { ok: true, draft: fromJson };
+  }
 
   const labeled = parseLabeledDraft(trimmed);
-  if (labeled) return labeled;
+  if (labeled && isCompleteParsedDraft(labeled)) {
+    return { ok: true, draft: labeled };
+  }
 
   return {
-    titleCandidates: ["未命名草稿"],
-    activeTitle: "未命名草稿",
-    intro: "",
-    sections: [{ heading: "", content: sanitizeVoiceText(trimmed) }],
-    cta: "",
-    firstReplyLinks: [],
+    ok: false,
+    raw: trimmed,
+    reason: "解析不完整：没有可用的正文段落。原文已保留，未覆盖当前稿。",
   };
+}
+
+export function httpStatusForDraftParse(result: DraftParseResult): 200 | 502 {
+  return result.ok ? 200 : 502;
 }
 
 function stripJsonNoise(text: string): string {
@@ -961,15 +988,14 @@ function parseLabeledDraft(raw: string): GeneratedDraftPayload | null {
   if (!activeTitle && uniqueCandidates.length === 0 && sections.length === 0 && intro.join("").trim() === "") {
     return null;
   }
+  const usableSections = sections.filter((section) => section.content.trim().length > 0);
+  if (usableSections.length === 0) return null;
   const finalTitle = activeTitle || uniqueCandidates[0] || "未命名草稿";
   return {
     titleCandidates: uniqueCandidates.length > 0 ? uniqueCandidates : [finalTitle],
     activeTitle: finalTitle,
     intro: sanitizeVoiceText(intro.join("\n")),
-    sections:
-      sections.length > 0
-        ? sections
-        : [{ heading: "", content: sanitizeVoiceText(intro.join("\n") || raw) }],
+    sections: usableSections,
     cta: sanitizeVoiceText(cta.join("\n")),
     firstReplyLinks: Array.from(new Set(links)),
     coverTitle: coverTitle.length ? sanitizeVoiceText(coverTitle.join(" ")) : undefined,

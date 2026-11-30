@@ -419,11 +419,11 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
   const handleParsePasted = () => {
     setErrorMsg(null);
     const parsed = parseDraftFromAIResponse(pasteText);
-    if (!parsed) {
-      setErrorMsg("粘贴内容为空 请粘贴 AI 生成的 JSON 或 Markdown 文章");
+    if (!parsed.ok) {
+      setErrorMsg(parsed.reason);
       return;
     }
-    applyGeneratedDraft(parsed);
+    applyGeneratedDraft(parsed.draft);
     setPasteText("");
     setShowPasteBox(false);
   };
