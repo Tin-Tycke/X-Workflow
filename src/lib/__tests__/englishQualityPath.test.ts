@@ -106,6 +106,8 @@ describe("English-region quality path", () => {
 
   it("keeps at most three on-topic sources and rejects placeholder captions", () => {
     const project = englishArticle();
+    expect(collectCitationLinks(project)).toEqual([]);
+    project.firstReplyLinks = project.intelItems.map((item) => item.url || "");
     const links = collectCitationLinks(project);
     expect(links.length).toBeLessThanOrEqual(3);
     expect(links.every((url) => url.includes("gemini") || url.includes("google"))).toBe(

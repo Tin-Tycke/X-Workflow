@@ -1,9 +1,13 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { collectCitationLinks } from "@/lib/publishing";
 import {
   QUICK_HOTSPOT_TAGS,
   buildAngleOptions,
   buildAutoFilledDraft,
   buildDefaultFormatSuggestions,
+  alignDraftSources,
   buildDraftPrompt,
   buildIntelPrompt,
   buildQueryTopic,
@@ -395,5 +399,58 @@ https://example.com/news`);
       false
     );
     expect(draft.intro).toContain("贴回来");
+  });
+
+  it("keeps the model's DeepMind and Google News links and does not backfill other intel", () => {
+    const fixture = JSON.parse(
+      readFileSync(path.join(__dirname, "fixtures/paste-reply-en.json"), "utf8")
+    ) as {
+      firstReplyLinks: string[];
+    };
+    const parsed = parseDraftFromAIResponse(JSON.stringify(fixture));
+    if (!parsed.ok) throw new Error(parsed.reason);
+    const selected = fixture.firstReplyLinks;
+    expect(selected).toHaveLength(3);
+    expect(selected[0]).toContain("deepmind.google");
+    expect(selected.slice(1).every((url) => url.includes("news.google.com"))).toBe(true);
+
+    const verge = "https://www.theverge.com/2026/android-widget";
+    const smol = "https://news.smol.ai/collusion-wiki";
+    const brief = [...selected, verge, smol].join("\n");
+    const aligned = alignDraftSources(parsed.draft, brief);
+    expect(aligned.firstReplyLinks).toEqual(selected);
+
+    const project = createSampleProject();
+    project.firstReplyLinks = selected;
+    project.intelItems = [
+      ...selected.map((url, index) => ({
+        id: `kept-${index}`,
+        source: "新闻资讯" as const,
+        title: "Gemini harness",
+        snippet: "Selected by the draft.",
+        url,
+        selected: true,
+      })),
+      {
+        id: "verge",
+        source: "新闻资讯" as const,
+        title: "Android widget",
+        snippet: "Unrelated leftover.",
+        url: verge,
+        selected: true,
+      },
+      {
+        id: "smol",
+        source: "新闻资讯" as const,
+        title: "Collusion wiki",
+        snippet: "Unrelated leftover.",
+        url: smol,
+        selected: true,
+      },
+    ];
+    const kept = collectCitationLinks(project);
+    expect(kept).toEqual(selected);
+    expect(kept.join(" ")).not.toContain("theverge.com");
+    expect(kept.join(" ")).not.toContain("smol.ai");
   });
 });

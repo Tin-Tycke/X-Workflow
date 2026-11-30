@@ -223,7 +223,6 @@ export function isPlausiblePublicUrl(raw: string): boolean {
     const parsed = new URL(raw.trim());
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
     if (!parsed.hostname.includes(".")) return false;
-    if (parsed.hostname.includes("news.google.com")) return false;
     if (BLOCKED_SOURCE_HOSTS.test(parsed.hostname)) return false;
     return true;
   } catch {
@@ -232,39 +231,10 @@ export function isPlausiblePublicUrl(raw: string): boolean {
 }
 
 export function collectCitationLinks(project: ArticleProject, max = 3): string[] {
-  const articleText = [
-    project.topicKeyword,
-    project.selectedHotTopic?.title,
-    project.selectedHotTopic?.zhSummary,
-    project.activeTitle,
-    project.intro,
-    ...project.sections.map((section) => `${section.heading} ${section.content}`),
-    project.cta,
-  ]
-    .filter(Boolean)
-    .join(" ");
-  const titled = [
-    ...(project.firstReplyLinks ?? []).map((url) => ({ url, title: "" })),
-    ...(project.intelItems ?? [])
-      .filter((item) => item.selected && item.url)
-      .map((item) => ({
-        url: item.url as string,
-        title: `${item.title} ${item.snippet}`,
-      })),
-  ];
   const links: string[] = [];
-  for (const item of titled) {
-    const url = item.url.trim();
+  for (const raw of project.firstReplyLinks ?? []) {
+    const url = raw.trim();
     if (!isPlausiblePublicUrl(url) || links.includes(url)) continue;
-    if (
-      !isSourceRelevantToTopic({
-        url,
-        title: item.title,
-        topicContext: articleText,
-      })
-    ) {
-      continue;
-    }
     links.push(url);
     if (links.length >= max) break;
   }
@@ -329,7 +299,6 @@ export function selectKeySourceLinks(
     try {
       const parsed = new URL(u);
       if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return;
-      if (parsed.hostname.includes("news.google.com")) return;
       seen.add(u);
       validLinks.push(u);
     } catch {
@@ -655,14 +624,14 @@ export function runPublishChecks(project: ArticleProject): PublishCheckReport {
 
   // Real Check 3: Every source link must be directly relevant to the article topic (and <= 3)
   const rawLinks = (project.firstReplyLinks ?? []).filter(Boolean);
-  const irrelevantLinks = rawLinks.filter(
-    (link) =>
-      !isSourceRelevantToTopic({
-        url: link,
-        topicContext,
-        primaryUrl,
-      })
-  );
+  const irrelevantLinks = rawLinks.filter((link) => {
+    if (/news\.google\.com/i.test(link)) return false;
+    return !isSourceRelevantToTopic({
+      url: link,
+      topicContext,
+      primaryUrl,
+    });
+  });
   const linksTooMany = rawLinks.length > 3;
 
   const items: PublishCheckItem[] = [

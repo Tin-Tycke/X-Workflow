@@ -207,10 +207,7 @@ export async function generateLockedDraft(): Promise<{ ok: boolean; error?: stri
 
 export async function finishArticleHandoff(): Promise<void> {
   const store = useWorkflowStore.getState();
-  const citations = collectCitationLinks(store.project);
-  if (citations.length > 0) {
-    store.setFirstReplyLinks(citations);
-  }
+  store.setFirstReplyLinks(collectCitationLinks(store.project));
   const imageNotice = await attachSourceImages(
     useWorkflowStore.getState().project,
     useWorkflowStore.getState().updateSection

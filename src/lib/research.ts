@@ -701,9 +701,10 @@ export function alignDraftSources<T extends { firstReplyLinks?: string[] }>(
   const kept: string[] = [];
   for (const raw of draft.firstReplyLinks ?? []) {
     const url = raw.trim();
-    const hit = allowed.find((item) => item === url || url.startsWith(item) || item.startsWith(url));
-    if (!hit || kept.includes(hit)) continue;
-    kept.push(hit);
+    if (!/^https?:\/\//i.test(url)) continue;
+    const listed = allowed.length === 0 || allowed.some((item) => item === url || url.startsWith(item) || item.startsWith(url));
+    if (!listed || kept.includes(url)) continue;
+    kept.push(url);
     if (kept.length >= 3) break;
   }
   return { ...draft, firstReplyLinks: kept };
