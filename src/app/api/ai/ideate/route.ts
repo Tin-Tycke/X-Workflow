@@ -47,8 +47,11 @@ interface IdeateRequest {
 async function callModel(
   provider: IdeateRequest["provider"],
   systemPrompt: string,
-  userPrompt: string
+  userPrompt: string,
+  options?: { timeoutMs?: number; maxOutputTokens?: number }
 ): Promise<string> {
+  const timeoutMs = options?.timeoutMs ?? 35000;
+  const maxOutputTokens = options?.maxOutputTokens;
   const base = provider.baseUrl.replace(/\/$/, "");
   if (provider.protocol === "gemini") {
     const url = `${base}/models/${encodeURIComponent(
@@ -60,9 +63,12 @@ async function callModel(
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: systemPrompt }] },
         contents: [{ role: "user", parts: [{ text: userPrompt }] }],
-        generationConfig: { temperature: 0.6 },
+        generationConfig: {
+          temperature: 0.6,
+          ...(maxOutputTokens ? { maxOutputTokens } : {}),
+        },
       }),
-      signal: AbortSignal.timeout(35000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) throw new Error(`Gemini API (${res.status})`);
     const data = (await res.json()) as {
@@ -87,8 +93,9 @@ async function callModel(
         { role: "user", content: userPrompt },
       ],
       temperature: 0.6,
+      ...(maxOutputTokens ? { max_tokens: maxOutputTokens } : {}),
     }),
-    signal: AbortSignal.timeout(35000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!res.ok) throw new Error(`API (${res.status})`);
   const data = (await res.json()) as {
@@ -283,12 +290,12 @@ export async function POST(request: Request) {
     if (body.task === "section-assist") {
       const actionMap = {
         continue:
-          "顺着当前段落继续往深处续写扩充 200 到 350 字，补充具体场景、逻辑拆解或真实影响，不要重复前文，不要整齐分点。",
-        "add-opinion": `把我的这个新观点自然揉进这一段并充分展开（约 250 到 400 字）：「${
+          "顺着当前段落继续往深处续写扩充 400 到 650 字，重点补充具体方法步骤、可落地操作细节、排查避坑点与验收标准，不要重复前文，不要整齐分点。",
+        "add-opinion": `把我的这个新观点自然揉进这一段并充分展开（约 350 到 550 字），补充对应方法论或实操验证细节：「${
           body.userOpinion || ""
         }」`,
         rewrite:
-          "换一个更有冲击力的角度重写这一整段（300 字左右），保留事实但语气更干练犀利，不要整齐排比。",
+          "换一个更有冲击力的角度重写这一整段（500 到 700 字），保留事实并强化方法拆解与实操细节，语气干练犀利，不要整齐排比。",
       };
       const instruction = actionMap[body.action ?? "continue"];
       const prompt = [
@@ -306,7 +313,8 @@ export async function POST(request: Request) {
       const raw = await callModel(
         body.provider,
         `严格遵守以下口吻铁律：\n${rules}`,
-        prompt
+        prompt,
+        { timeoutMs: 60000, maxOutputTokens: 4096 }
       );
       const text = sanitizeVoiceText(raw);
       return NextResponse.json({ content: text });
@@ -322,7 +330,7 @@ export async function POST(request: Request) {
 
       const prompt = [
         `请将以下文章正文以及 5:2 封面图里的全部文字（包括主标题、副标题、角标、底部小字标签 pills 以及每张配图图注 imageCaption）全部地道改写/转换为：${targetDesc}。`,
-        `保持原观点锋利度与信息密度，不要加铺垫和互动式结尾；封面大标题要简短有力，coverPills 用空格分隔（保留原标签数量）。`,
+        `严禁删减、压缩或概括任何方法论步骤、实操细节和段落，必须完整保留原文全部深度与篇幅（如原文大于 3000 字/词，译文也必须保持同等深度与长度，不得偷工减料）；封面大标题要简短有力，coverPills 用空格分隔（保留原标签数量）。`,
         "",
         JSON.stringify(body.articlePayload),
         "",
@@ -331,8 +339,9 @@ export async function POST(request: Request) {
 
       const raw = await callModel(
         body.provider,
-        `你是跨语区 X 爆款改写编辑。${rules}`,
-        prompt
+        `你是跨语区 X 深度长文改写编辑。${rules}`,
+        prompt,
+        { timeoutMs: 120000, maxOutputTokens: 16384 }
       );
       const parsed = extractJson(raw) as {
         activeTitle?: string;

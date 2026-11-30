@@ -32,9 +32,10 @@ async function callGemini(
       contents: [{ role: "user", parts: [{ text: prompt }] }],
       generationConfig: {
         temperature: 0.65,
+        maxOutputTokens: 16384,
       },
     }),
-    signal: AbortSignal.timeout(45000),
+    signal: AbortSignal.timeout(120000),
   });
 
   if (!res.ok) {
@@ -73,8 +74,9 @@ async function callOpenAICompatible(
         { role: "user", content: prompt },
       ],
       temperature: 0.65,
+      max_tokens: 16384,
     }),
-    signal: AbortSignal.timeout(45000),
+    signal: AbortSignal.timeout(120000),
   });
 
   if (!res.ok) {

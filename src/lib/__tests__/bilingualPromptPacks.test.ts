@@ -23,12 +23,14 @@ describe("Bilingual prompt packs, private zhGloss, and bug fixes", () => {
     enProj.targetAudience = "en";
     const enPrompt = buildDraftPrompt({ project: enProj, author: DEFAULT_AUTHOR });
     expect(enPrompt).toContain("zhGloss");
-    expect(enPrompt).toContain("900 到 1600 个英文单词");
+    expect(enPrompt).toContain("大于 3000 个英文单词");
+    expect(enPrompt).toContain("着重介绍方法与实操");
 
     const zhProj = createSampleProject();
     zhProj.targetAudience = "zh-CN";
     const zhPrompt = buildDraftPrompt({ project: zhProj, author: DEFAULT_AUTHOR });
-    expect(zhPrompt).toContain("1500 到 2500 字");
+    expect(zhPrompt).toContain("大于 3000 字");
+    expect(zhPrompt).toContain("着重介绍方法与实操");
     expect(zhPrompt).toContain("简体中文");
   });
 

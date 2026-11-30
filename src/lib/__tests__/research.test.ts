@@ -71,7 +71,8 @@ describe("research, ranked Chinese summaries, and 4-type angle helpers", () => {
   it("injects long-form + voice rules into draft prompt and scrubs middle dots", () => {
     const project = createSampleProject();
     const prompt = buildDraftPrompt({ project, author: DEFAULT_AUTHOR });
-    expect(prompt).toContain("1500 到 2500 字");
+    expect(prompt).toContain("大于 3000 字");
+    expect(prompt).toContain("着重介绍方法与实操");
     expect(prompt).toContain("禁用间隔号");
 
     const raw = JSON.stringify({

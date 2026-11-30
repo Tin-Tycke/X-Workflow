@@ -423,8 +423,12 @@ export function runPublishChecks(project: ArticleProject): PublishCheckReport {
         ? "正文小节内容为空，请先生成或补充核心段落"
         : hasAnyContent
         ? isEnglish
-          ? `通过 当前英文正文约 ${wordCount} 词`
-          : `通过 当前正文约 ${charCount} 字`
+          ? wordCount >= 3000
+            ? `通过 当前英文正文约 ${wordCount} 词（已达 3000+ 深度标准）`
+            : `通过 当前英文正文约 ${wordCount} 词（建议扩充至 3000 词以上，着重补充方法拆解）`
+          : charCount >= 3000
+          ? `通过 当前正文约 ${charCount} 字（已达 3000+ 深度标准）`
+          : `通过 当前正文约 ${charCount} 字（建议扩充至 3000 字以上，着重补充方法拆解）`
         : "正文内容过短，请先生成或补充核心段落",
     },
     {
