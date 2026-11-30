@@ -27,6 +27,7 @@ import {
 import { validateProviderConfig } from "@/lib/providers";
 import {
   countArticleChars,
+  countEnglishWords,
   selectKeySourceLinks,
 } from "@/lib/publishing";
 import {
@@ -129,7 +130,9 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
     project.cta,
   ].join("\n");
   const voiceWarnings = checkVoiceViolations(combinedText);
+  const isEnglishAudience = project.targetAudience === "en";
   const totalChars = countArticleChars(project);
+  const totalEnWords = countEnglishWords(project);
 
   const activeScreenshotSection = project.sections.find(
     (s) => s.id === screenshotSectionId
@@ -172,6 +175,7 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
           },
           prompt,
           voiceRules: author.voiceRules,
+          targetAudience: project.targetAudience ?? "zh-CN",
         }),
       });
       const data = (await res.json()) as {
@@ -431,7 +435,11 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="text-sm font-semibold text-zinc-900">
-              AI 深度长文写稿台（当前约 {totalChars} 字）
+              AI 深度长文写稿台（
+              {isEnglishAudience
+                ? `当前约 ${totalEnWords} 英文词`
+                : `当前约 ${totalChars} 字`}
+              ）
             </div>
             <p className="text-xs text-zinc-500">
               基于全面资料生成长文与多版标题 每段支持续写 加我的观点 换一版 截图脱敏
@@ -618,10 +626,11 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
           className="w-full border-b border-zinc-200 bg-transparent pb-3 text-xl font-semibold text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none"
         />
 
-        {titleGlossMap[project.activeTitle.trim()] && (
-          <p className="text-xs text-indigo-700">
-            中文大意：{titleGlossMap[project.activeTitle.trim()]}
-          </p>
+        {(project.titleZhGloss || titleGlossMap[project.activeTitle.trim()]) && (
+          <div className="rounded-lg border border-indigo-100 bg-indigo-50/40 px-3 py-1.5 text-xs text-indigo-800">
+            <span className="font-medium">中文概要（仅作者可见）：</span>
+            {project.titleZhGloss || titleGlossMap[project.activeTitle.trim()]}
+          </div>
         )}
 
         {project.titleCandidates.length > 0 && (
@@ -667,6 +676,12 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
           placeholder="第一句直接摆判断或内容..."
           className="w-full rounded-xl border border-zinc-200 bg-zinc-50/50 px-3.5 py-3 text-sm leading-relaxed text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
         />
+        {project.introZhGloss && (
+          <p className="rounded-lg border border-indigo-100 bg-indigo-50/35 px-3 py-1.5 text-xs text-indigo-800">
+            <span className="font-medium">开头中文概要（不进发布正文）：</span>
+            {project.introZhGloss}
+          </p>
+        )}
       </section>
 
       {/* Sections with Continue / Add Opinion / Rewrite / Screenshot Redaction */}
@@ -746,6 +761,21 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
                   placeholder="具体场景举例讲清机制与影响..."
                   className="w-full rounded-xl border border-zinc-200 bg-zinc-50/40 px-3.5 py-3 text-sm leading-relaxed text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
                 />
+
+                {(section.headingZhGloss || section.contentZhGloss) && (
+                  <div className="space-y-0.5 rounded-lg border border-indigo-100 bg-indigo-50/35 px-3 py-2 text-xs text-indigo-900">
+                    {section.headingZhGloss && (
+                      <div className="font-medium">
+                        本节主张（仅作者可见）：{section.headingZhGloss}
+                      </div>
+                    )}
+                    {section.contentZhGloss && (
+                      <p className="whitespace-pre-line text-indigo-800/90">
+                        {section.contentZhGloss}
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 {/* Per-section AI & Screenshot Actions */}
                 <div className="flex flex-wrap items-center gap-2">
@@ -940,6 +970,12 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
           placeholder="一句冷静有力的结论收束..."
           className="w-full rounded-xl border border-zinc-200 bg-zinc-50/50 px-3.5 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
         />
+        {project.ctaZhGloss && (
+          <p className="rounded-lg border border-indigo-100 bg-indigo-50/35 px-3 py-1.5 text-xs text-indigo-800">
+            <span className="font-medium">收束中文概要（不进发布正文）：</span>
+            {project.ctaZhGloss}
+          </p>
+        )}
       </section>
 
       {/* Key reference links (max 3, appended directly at the end of article body) */}

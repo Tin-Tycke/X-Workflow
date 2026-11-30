@@ -100,6 +100,16 @@ export function countArticleChars(project: ArticleProject): number {
   return combined.replace(/\s+/g, "").length;
 }
 
+export function countEnglishWords(project: ArticleProject): number {
+  const combined = [
+    project.activeTitle || "",
+    project.intro || "",
+    ...project.sections.map((s) => `${s.heading || ""} ${s.content || ""}`),
+    project.cta || "",
+  ].join(" ");
+  return (combined.match(/[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*/g) ?? []).length;
+}
+
 /**
  * Selects at most `maxCount` (default 3) key reference links directly relevant
  * to the current topic, filtering out noisy Google News redirect URLs and
@@ -292,13 +302,17 @@ export function isCaptionComplete(caption?: string): {
 
 export function runPublishChecks(project: ArticleProject): PublishCheckReport {
   const body = formatXPostBody(project);
+  const isEnglish = project.targetAudience === "en";
   const charCount = countArticleChars(project);
+  const wordCount = countEnglishWords(project);
   const violations = checkVoiceViolations(body);
 
   const hasMiddleDot = violations.some((v) => v.rule === "禁用间隔号");
   const hasAiSlop = violations.some((v) => v.rule === "禁止铺垫表态");
   const hasBadEnding = violations.some((v) => v.rule === "结尾收束规范");
-  const hasAnyContent = charCount >= 40;
+  const hasNonEmptySection = project.sections.some((s) => s.content.trim().length > 0);
+  const hasAnyContent =
+    hasNonEmptySection && (isEnglish ? wordCount >= 30 : charCount >= 40);
 
   const topicContext = [
     project.selectedHotTopic?.title || "",
@@ -393,11 +407,15 @@ export function runPublishChecks(project: ArticleProject): PublishCheckReport {
     },
     {
       id: "body-completeness",
-      label: "正文内容完整与段间空行",
+      label: isEnglish ? "英文正文完整与段间空行" : "正文内容完整与段间空行",
       passed: hasAnyContent,
       severity: "error",
-      detail: hasAnyContent
-        ? `通过 当前正文约 ${charCount} 字`
+      detail: !hasNonEmptySection
+        ? "正文小节内容为空，请先生成或补充核心段落"
+        : hasAnyContent
+        ? isEnglish
+          ? `通过 当前英文正文约 ${wordCount} 词`
+          : `通过 当前正文约 ${charCount} 字`
         : "正文内容过短，请先生成或补充核心段落",
     },
     {

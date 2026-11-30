@@ -7,6 +7,13 @@ import type {
   HotTopic,
   IntelItem,
 } from "@/types/workflow";
+import {
+  CHINESE_VOICE_RULES,
+  DRAFT_PROMPT_EN,
+  DRAFT_PROMPT_ZH,
+  ENGLISH_VOICE_RULES,
+  scriptRuleFor,
+} from "@/lib/promptPacks";
 import { DEFAULT_VOICE_RULES, sanitizeVoiceText } from "@/lib/styleRules";
 import { convertToTraditional } from "@/lib/scriptConvert";
 import { getContentModeMeta } from "@/lib/templates";
@@ -14,13 +21,18 @@ import { getContentModeMeta } from "@/lib/templates";
 export interface GeneratedDraftPayload {
   titleCandidates: string[];
   activeTitle: string;
+  titleZhGloss?: string;
   intro: string;
+  introZhGloss?: string;
   sections: Array<{
     heading: string;
+    headingZhGloss?: string;
     content: string;
+    contentZhGloss?: string;
     imageCaption?: string;
   }>;
   cta: string;
+  ctaZhGloss?: string;
   firstReplyLinks?: string[];
   coverTitle?: string;
   coverSubtitle?: string;
@@ -346,6 +358,13 @@ export function buildIntelPrompt(params: {
   ].join("\n");
 }
 
+function fillTemplate(template: string, vars: Record<string, string>): string {
+  return Object.entries(vars).reduce(
+    (out, [key, val]) => out.replaceAll(`{{${key}}}`, val),
+    template
+  );
+}
+
 export function buildDraftPrompt(params: {
   project: ArticleProject;
   author: AuthorProfile;
@@ -366,46 +385,77 @@ export function buildDraftPrompt(params: {
     project.referenceInput ||
     "无额外素材，严格只写已知的真实公开事实，不要编造体验或数字。";
 
-  const rules = author.voiceRules?.trim() || DEFAULT_VOICE_RULES;
   const audience = project.targetAudience ?? "zh-CN";
-  const languageRule =
-    audience === "en"
-      ? "【强制输出语言】全文所有字段（titleCandidates activeTitle intro sections cta coverTitle coverSubtitle）必须全部使用地道英文。"
-      : audience === "zh-TW"
-      ? "【强制输出语言】即使原始主题或情报是英文，全文所有字段（titleCandidates activeTitle intro sections cta coverTitle coverSubtitle）必须全部使用地道繁體中文，不可直接照搬英文标题。"
-      : "【强制输出语言】即使原始主题或情报是英文，全文所有字段（titleCandidates activeTitle intro sections cta coverTitle coverSubtitle）必须全部使用地道简体中文，不可直接照搬英文标题。";
+  const customRules = author.voiceRules?.trim();
 
-  return [
-    `按下面的写作铁律，用第一人称帮我写一篇深度 X 长文（长文才有流量，正文尽量扎实写透，建议 1500 到 2500 字，分 4 到 5 个有力度的大段落展开，结合搜集到的正反观点与具体场景，不要水字数，不要整齐分点排比）。`,
-    "",
-    languageRule,
-    "",
-    `【必须严格遵守的口吻与铁律】`,
-    rules,
-    "",
-    `【选题信息】`,
-    `主题：${topic}`,
-    `方向：${angle}`,
-    `形态：${modeMeta.name}`,
-    "",
-    `【已核实的全面情报（原文 / X 正反讨论 / Reddit / 数据视频，只基于真实事实写，禁止编造）】`,
-    intel,
-    "",
-    `【输出格式】`,
-    `严格只返回一个 JSON 对象，不要输出任何额外说明：`,
-    `{`,
-    `  "titleCandidates": ["不同角度高点击标题1", "反常识标题2", "冲突感标题3", "生活影响标题4"],`,
-    `  "activeTitle": "最推荐的一句主标题（禁用间隔号）",`,
-    `  "intro": "第一句直接戳读者或直接下判断，禁止任何铺垫表态，短句干练",`,
-    `  "sections": [`,
-    `    { "heading": "观点小标题（可短狠准）", "content": "深入展开这一大观点（300-500字，段间留空行，结合具体场景、正反交锋和事实依据，不要整齐排比）。在需要证据图、实测截图或数据图支撑的位置，单独占一行输出标准图片占位标记：![证据图说明](images/01.png)（按出现顺序递增 images/01.png、images/02.png、images/03.png）", "imageCaption": "建议配哪张真实截图或数据图（不要写文字卡）" }`,
-    `  ],`,
-    `  "cta": "一句冷静有力的结论收束，绝对不要写我打算或评论区互动提问",`,
-    `  "firstReplyLinks": ["所有参考链接放这里，方便发在首评"],`,
-    `  "coverTitle": "适合 5:2 封面的简短冲击大标题（15字以内）",`,
-    `  "coverSubtitle": "一句补充副标题（25字以内）"`,
-    `}`,
-  ].join("\n");
+  if (audience === "en") {
+    return fillTemplate(DRAFT_PROMPT_EN, {
+      VOICE_RULES_EN: ENGLISH_VOICE_RULES,
+      TOPIC: topic,
+      ANGLE: angle,
+      MODE_NAME: modeMeta.name,
+      INTEL: intel,
+    });
+  }
+
+  const zhVoice =
+    customRules && customRules !== DEFAULT_VOICE_RULES.trim()
+      ? `${CHINESE_VOICE_RULES}\n\n【补充个人风格】\n${customRules}`
+      : CHINESE_VOICE_RULES;
+
+  return fillTemplate(DRAFT_PROMPT_ZH, {
+    SCRIPT_RULE: scriptRuleFor(audience === "zh-TW" ? "zh-TW" : "zh-CN"),
+    VOICE_RULES_ZH: zhVoice,
+    TOPIC: topic,
+    ANGLE: angle,
+    MODE_NAME: modeMeta.name,
+    INTEL: intel,
+  });
+}
+
+function extractParagraphBlock(raw: unknown): {
+  text: string;
+  zhGloss?: string;
+  imageCaption?: string;
+} {
+  if (typeof raw === "string") {
+    return { text: sanitizeVoiceText(raw) };
+  }
+  if (raw && typeof raw === "object") {
+    const obj = raw as {
+      paragraphs?: Array<{
+        en?: string;
+        text?: string;
+        zhGloss?: string;
+        imageMarker?: string;
+        imageCaption?: string;
+      }>;
+    };
+    if (Array.isArray(obj.paragraphs)) {
+      const bodyLines: string[] = [];
+      const glossLines: string[] = [];
+      let firstCaption: string | undefined;
+      for (const p of obj.paragraphs) {
+        const body = sanitizeVoiceText(String(p.en ?? p.text ?? ""));
+        if (body) bodyLines.push(body);
+        if (p.imageMarker?.trim()) {
+          bodyLines.push(p.imageMarker.trim());
+        }
+        if (p.zhGloss?.trim()) {
+          glossLines.push(sanitizeVoiceText(p.zhGloss));
+        }
+        if (!firstCaption && p.imageCaption?.trim()) {
+          firstCaption = sanitizeVoiceText(p.imageCaption);
+        }
+      }
+      return {
+        text: bodyLines.join("\n\n"),
+        zhGloss: glossLines.length > 0 ? glossLines.join("\n") : undefined,
+        imageCaption: firstCaption,
+      };
+    }
+  }
+  return { text: "" };
 }
 
 export function parseDraftFromAIResponse(
@@ -420,22 +470,37 @@ export function parseDraftFromAIResponse(
 
   if (jsonMatch) {
     try {
-      const parsed = JSON.parse(jsonMatch) as Partial<GeneratedDraftPayload>;
-      if (
-        parsed &&
-        (parsed.activeTitle || (parsed.sections && parsed.sections.length > 0))
-      ) {
-        const sections = Array.isArray(parsed.sections)
-          ? parsed.sections
-              .filter((s) => s && (s.heading || s.content))
-              .map((s) => ({
-                heading: sanitizeVoiceText(String(s.heading || "")),
-                content: sanitizeVoiceText(String(s.content || "")),
-                imageCaption: s.imageCaption
-                  ? sanitizeVoiceText(String(s.imageCaption))
-                  : undefined,
-              }))
-          : [];
+      const parsed = JSON.parse(jsonMatch) as Record<string, unknown>;
+      const rawSections = Array.isArray(parsed.sections) ? parsed.sections : [];
+      if (parsed && (parsed.activeTitle || rawSections.length > 0)) {
+        const sections = rawSections
+          .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === "object"))
+          .map((s) => {
+            const paraBlock = Array.isArray(s.paragraphs)
+              ? extractParagraphBlock({ paragraphs: s.paragraphs })
+              : {
+                  text: sanitizeVoiceText(String(s.content || "")),
+                  zhGloss: s.contentZhGloss
+                    ? sanitizeVoiceText(String(s.contentZhGloss))
+                    : undefined,
+                  imageCaption: s.imageCaption
+                    ? sanitizeVoiceText(String(s.imageCaption))
+                    : undefined,
+                };
+            return {
+              heading: sanitizeVoiceText(String(s.heading || "")),
+              headingZhGloss: s.headingZhGloss
+                ? sanitizeVoiceText(String(s.headingZhGloss))
+                : undefined,
+              content: paraBlock.text,
+              contentZhGloss: paraBlock.zhGloss,
+              imageCaption:
+                paraBlock.imageCaption ||
+                (s.imageCaption ? sanitizeVoiceText(String(s.imageCaption)) : undefined),
+            };
+          })
+          .filter((s) => s.heading || s.content);
+
         const titleCandidates = Array.isArray(parsed.titleCandidates)
           ? parsed.titleCandidates
               .map((t) => sanitizeVoiceText(String(t)))
@@ -444,21 +509,36 @@ export function parseDraftFromAIResponse(
         const activeTitle = sanitizeVoiceText(
           String(parsed.activeTitle || titleCandidates[0] || "未命名草稿")
         );
-        const firstReplyLinks = Array.isArray(parsed.firstReplyLinks)
+
+        const introBlock = extractParagraphBlock(parsed.intro);
+        const ctaBlock = extractParagraphBlock(parsed.cta);
+
+        const sourceUrls = Array.isArray(parsed.sources)
+          ? (parsed.sources as Array<{ url?: string }>)
+              .map((s) => String(s?.url || "").trim())
+              .filter(Boolean)
+          : [];
+        const replyLinks = Array.isArray(parsed.firstReplyLinks)
           ? parsed.firstReplyLinks.map(String).filter(Boolean)
           : [];
+        const mergedLinks = Array.from(new Set([...replyLinks, ...sourceUrls]));
 
         return {
           titleCandidates:
             titleCandidates.length > 0 ? titleCandidates : [activeTitle],
           activeTitle,
-          intro: sanitizeVoiceText(String(parsed.intro || "")),
+          titleZhGloss: parsed.titleZhGloss
+            ? sanitizeVoiceText(String(parsed.titleZhGloss))
+            : undefined,
+          intro: introBlock.text,
+          introZhGloss: introBlock.zhGloss,
           sections:
             sections.length > 0
               ? sections
               : [{ heading: "", content: sanitizeVoiceText(trimmed) }],
-          cta: sanitizeVoiceText(String(parsed.cta || "")),
-          firstReplyLinks,
+          cta: ctaBlock.text,
+          ctaZhGloss: ctaBlock.zhGloss,
+          firstReplyLinks: mergedLinks,
           coverTitle: parsed.coverTitle
             ? sanitizeVoiceText(String(parsed.coverTitle))
             : undefined,

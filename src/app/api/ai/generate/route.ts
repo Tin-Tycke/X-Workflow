@@ -1,4 +1,8 @@
 import { NextResponse } from "next/server";
+import {
+  CHINESE_SYSTEM_PROMPT,
+  ENGLISH_SYSTEM_PROMPT,
+} from "@/lib/promptPacks";
 import { parseDraftFromAIResponse } from "@/lib/research";
 import { DEFAULT_VOICE_RULES } from "@/lib/styleRules";
 import type { ProviderConfig } from "@/types/workflow";
@@ -7,15 +11,8 @@ interface GenerateRequestBody {
   provider: Pick<ProviderConfig, "id" | "protocol" | "apiKey" | "baseUrl" | "model">;
   prompt: string;
   voiceRules?: string;
+  targetAudience?: "zh-CN" | "zh-TW" | "en";
 }
-
-const SYSTEM_BASE = `你正在代笔一位极其厌恶 AI 腔的中文 X 科技博主。
-核心红线：
-1. 说人话，句子短，干练直接，绝对禁止任何 AI 腔、铺垫表态（如「先说人话」「不得不说」「值得关注的是」）。
-2. 全文严禁使用间隔号「·」，分隔一律用空格。
-3. 第一人称视角，只写基于真实核实素材的内容，绝不编造体验和数字。
-4. 禁止整齐分点（一、二、三或 1. 2. 3. 排比），机制落到具体场景举例。
-5. 结尾用冷静判断收束，禁止「我打算……」和「评论区聊聊」「你怎么看」这类互动提问。`;
 
 async function callGemini(
   provider: GenerateRequestBody["provider"],
@@ -101,9 +98,12 @@ export async function POST(request: Request) {
       );
     }
 
-    const systemInstruction = `${SYSTEM_BASE}\n\n${
-      body.voiceRules?.trim() || DEFAULT_VOICE_RULES
-    }`;
+    const systemInstruction =
+      body.targetAudience === "en"
+        ? ENGLISH_SYSTEM_PROMPT
+        : `${CHINESE_SYSTEM_PROMPT}\n\n${
+            body.voiceRules?.trim() || DEFAULT_VOICE_RULES
+          }`;
 
     const rawText =
       body.provider.protocol === "gemini"

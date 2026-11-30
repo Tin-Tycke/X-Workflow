@@ -143,7 +143,9 @@ export interface TopicCandidate {
 export interface ArticleSection {
   id: string;
   heading: string;
+  headingZhGloss?: string;
   content: string;
+  contentZhGloss?: string;
   imageCaption?: string;
   imageDataUrl?: string;
   imageSourceUrl?: string;
@@ -228,9 +230,12 @@ export interface ArticleProject {
   selectedTopicId: string | null;
   titleCandidates: string[];
   activeTitle: string;
+  titleZhGloss?: string;
   intro: string;
+  introZhGloss?: string;
   sections: ArticleSection[];
   cta: string;
+  ctaZhGloss?: string;
   firstReplyLinks: string[];
   bodyImages?: BodyImageItem[];
   cover: CoverConfig;
