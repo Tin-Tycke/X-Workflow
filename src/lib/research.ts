@@ -911,7 +911,8 @@ function normalizeDraftRecord(
   const replyLinks = linkSource
     .map((item) => String(item).trim())
     .filter((item) => /^https?:\/\//i.test(item));
-  const firstReplyLinks = (sourceLinks.length > 0 ? sourceLinks : replyLinks).slice(0, 3);
+  const hasSources = Array.isArray(parsed.sources);
+  const firstReplyLinks = hasSources ? sourceLinks : replyLinks;
   const title = activeTitle || titleCandidates[0] || "未命名草稿";
   const gloss = (value: unknown) => {
     const text = asCleanText(value);

@@ -443,7 +443,11 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
     }
   };
 
-  const handleRewriteParagraph = async (sectionId: string, userNote?: string) => {
+  const handleRewriteParagraph = async (
+    sectionId: string,
+    userNote?: string,
+    paragraphId?: string
+  ) => {
     const sec = project.sections.find((section) => section.id === sectionId);
     if (!sec) return;
     if (!isApiReady) {
@@ -451,7 +455,8 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
       setSectionPaste("");
       return;
     }
-    const paragraph = sec.paragraphs?.[0];
+    const paragraph =
+      sec.paragraphs?.find((item) => item.id === paragraphId) || sec.paragraphs?.[0];
     setSectionBusyId(sectionId);
     try {
       const res = await fetch("/api/ai/ideate", {
@@ -488,16 +493,26 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
         return;
       }
       pushUndoSnapshot("重写本段前");
+      const english = project.targetAudience === "en";
+      const current = sec.paragraphs?.length
+        ? sec.paragraphs
+        : [{ id: paragraph?.id || `${sectionId}-1`, text: sec.content, zhGloss: sec.zhGloss }];
+      const targetId = paragraph?.id || current[0].id;
+      const paragraphs = current.map((item) =>
+        item.id === targetId
+          ? {
+              ...item,
+              text: next.trim(),
+              zhGloss: english ? data.paragraph?.zhGloss : undefined,
+            }
+          : item
+      );
       updateSection(sectionId, {
-        content: next.trim(),
-        zhGloss: project.targetAudience === "en" ? data.paragraph?.zhGloss : undefined,
-        paragraphs: [
-          {
-            id: paragraph?.id || `${sectionId}-1`,
-            text: next.trim(),
-            zhGloss: project.targetAudience === "en" ? data.paragraph?.zhGloss : undefined,
-          },
-        ],
+        content: paragraphs.map((item) => item.text).join("\n\n"),
+        zhGloss: english
+          ? paragraphs.map((item) => item.zhGloss).filter(Boolean).join("\n") || undefined
+          : undefined,
+        paragraphs,
       });
     } finally {
       setSectionBusyId(null);
@@ -906,6 +921,64 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
                   </button>
                 </div>
 
+                {section.paragraphs && section.paragraphs.length > 0 ? (
+                  <div className="space-y-3">
+                    {section.paragraphs.map((paragraph) => (
+                      <div key={paragraph.id} className="space-y-2 rounded-xl bg-zinc-50/60 p-3">
+                        <textarea
+                          rows={4}
+                          value={paragraph.text}
+                          onChange={(event) => {
+                            const paragraphs = section.paragraphs!.map((item) =>
+                              item.id === paragraph.id ? { ...item, text: event.target.value } : item
+                            );
+                            updateSection(section.id, {
+                              paragraphs,
+                              content: paragraphs.map((item) => item.text).join("\n\n"),
+                            });
+                          }}
+                          className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm leading-relaxed"
+                        />
+                        <GlossField
+                          enabled={project.targetAudience === "en"}
+                          value={paragraph.zhGloss || ""}
+                          onCommit={(zhGloss) => {
+                            const paragraphs = section.paragraphs!.map((item) =>
+                              item.id === paragraph.id ? { ...item, zhGloss } : item
+                            );
+                            updateSection(section.id, {
+                              paragraphs,
+                              zhGloss: paragraphs.map((item) => item.zhGloss).filter(Boolean).join("\n"),
+                            });
+                          }}
+                        />
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void handleRewriteParagraph(section.id, undefined, paragraph.id)}
+                            className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-medium text-indigo-700"
+                          >
+                            重写本段
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (opinionSectionId === paragraph.id && opinionDraft.trim()) {
+                                void handleRewriteParagraph(section.id, opinionDraft, paragraph.id);
+                                return;
+                              }
+                              setOpinionSectionId(paragraph.id);
+                            }}
+                            className="rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 text-xs font-medium text-indigo-700"
+                          >
+                            按意见改本段
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+                {section.paragraphs && section.paragraphs.length > 0 ? null : (
                 <textarea
                   rows={5}
                   value={section.content}
@@ -915,6 +988,7 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
                   placeholder="具体场景举例讲清机制与影响..."
                   className="w-full rounded-xl border border-zinc-200 bg-zinc-50/40 px-3.5 py-3 text-sm leading-relaxed text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
                 />
+                )}
                 <GlossField
                   enabled={project.targetAudience === "en"}
                   value={

@@ -82,7 +82,8 @@ export function countEnglishAiCluster(section: string): number {
     hits += 1;
   }
   if (/let that sink in|read that again/i.test(section)) hits += 1;
-  if (/\bin conclusion\b|\bin summary\b|\blet me know in the comments\b/i.test(section)) hits += 1;
+  if (/\bin conclusion\b|\bin summary\b/i.test(section)) hits += 1;
+  if (/\blet me know in the comments\b/i.test(section)) hits += 1;
   if (/\bon tuesday\b|\bin a statement\b/i.test(section)) hits += 1;
   if (/what do you think\??/i.test(section)) hits += 1;
   if (/\bfollow me\b|\brt the first\b/i.test(section)) hits += 1;

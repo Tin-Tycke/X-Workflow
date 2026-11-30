@@ -51,6 +51,15 @@ describe("voice rules & anti-AI-slop linter", () => {
     expect(bait.map((warning) => warning.rule)).toContain("英文套话");
     expect(bait.map((warning) => warning.rule)).toContain("结尾收束规范");
 
+    expect(checkVoiceViolations("On Tuesday, Nvidia announced a pause.").map((item) => item.rule)).toContain(
+      "英文用词提示"
+    );
+    expect(
+      checkVoiceViolations("In conclusion, let me know in the comments. What do you think?").map(
+        (item) => item.rule
+      )
+    ).toEqual(expect.arrayContaining(["英文套话", "结尾收束规范"]));
+
     const vagueClose = checkVoiceViolations("Thoughts?");
     expect(vagueClose.map((warning) => warning.rule)).toContain("结尾收束规范");
     expect(vagueClose.map((warning) => warning.rule)).not.toContain("英文套话");

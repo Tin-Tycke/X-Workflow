@@ -105,7 +105,7 @@ describe("research, ranked Chinese summaries, and 4-type angle helpers", () => {
     expect(englishPrompt).toContain("Write only what you have verified");
     expect(englishPrompt).toContain("0 到 3 条");
     expect(englishPrompt).toContain("p-intro-1");
-    expect(englishPrompt).toContain("不要把「能在回复里回答的具体问题」当成收束手段");
+    expect(englishPrompt).toContain("提问不是首选结尾");
     expect(englishPrompt).not.toContain("代笔一位");
     expect(englishPrompt).not.toContain("1500 到 2500 字");
     expect(englishPrompt).toContain("https://www.reuters.com/technology/nvidia-pause");
@@ -400,6 +400,47 @@ https://example.com/news`);
       false
     );
     expect(draft.intro).toContain("贴回来");
+  });
+
+  it("accepts zero sources and drops invented or extra links", () => {
+    const base = {
+      activeTitle: "The harness decides the score",
+      intro: "The first sentence is the result.",
+      sections: [
+        { heading: "One", content: "The claim is the harness, not the model name." },
+        { heading: "Two", content: "The counterargument is that the model still matters." },
+        { heading: "Three", content: "Check the published number before you switch." },
+      ],
+      cta: "Check the harness before you switch models.",
+    };
+    const empty = parseDraftFromAIResponse(JSON.stringify({ ...base, sources: [], firstReplyLinks: [] }));
+    if (!empty.ok) throw new Error(empty.reason);
+    expect(empty.draft.firstReplyLinks).toEqual([]);
+
+    const noisy = parseDraftFromAIResponse(
+      JSON.stringify({
+        ...base,
+        sources: [
+          { url: "https://deepmind.google/blog/neon", title: "Neon", supports: "the 39 percent figure" },
+          { url: "https://invented.example.net/not-in-intel", title: "Invented", supports: "nothing" },
+          { url: "https://ai.google.dev/gemini", title: "Docs", supports: "the tool call" },
+          { url: "https://news.ycombinator.com/item?id=1", title: "HN", supports: "the thread" },
+          { url: "https://www.theverge.com/extra", title: "Extra", supports: "padding" },
+        ],
+      })
+    );
+    if (!noisy.ok) throw new Error(noisy.reason);
+    const aligned = alignDraftSources(
+      noisy.draft,
+      "https://deepmind.google/blog/neon\nhttps://ai.google.dev/gemini\nhttps://news.ycombinator.com/item?id=1"
+    );
+    expect(aligned.firstReplyLinks).toEqual([
+      "https://deepmind.google/blog/neon",
+      "https://ai.google.dev/gemini",
+      "https://news.ycombinator.com/item?id=1",
+    ]);
+    expect(aligned.firstReplyLinks?.join(" ")).not.toContain("invented.example.net");
+    expect(aligned.firstReplyLinks?.join(" ")).not.toContain("theverge.com");
   });
 
   it("keeps blank lines between paragraphs when parsing a draft", () => {
