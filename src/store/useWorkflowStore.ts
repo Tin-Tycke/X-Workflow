@@ -265,7 +265,8 @@ export const useWorkflowStore = create<WorkflowState>()(
             formatSuggestions: buildDefaultFormatSuggestions(label),
             selectedAngle: angle,
             angleInput: angle,
-            referenceInput: state.project.referenceInput,
+            intelItems: [],
+            referenceInput: "",
           };
           return {
             currentStep: 2,

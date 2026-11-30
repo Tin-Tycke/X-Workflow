@@ -283,6 +283,40 @@ export function isPlaceholderIntel(item: Pick<IntelItem, "snippet">): boolean {
   return /未从公开源直接匹配|可点击「Grok X 扒料」/.test(item.snippet);
 }
 
+const GENERIC_TOPIC_TOKENS = new Set([
+  "latest",
+  "models",
+  "model",
+  "changing",
+  "change",
+  "using",
+  "about",
+  "their",
+  "there",
+  "which",
+  "would",
+  "could",
+  "these",
+  "those",
+  "where",
+  "while",
+  "today",
+  "world",
+]);
+
+export function selectOnTopicIntel(items: IntelItem[], topic: string): IntelItem[] {
+  const needles = (topic.toLowerCase().match(/[a-z0-9][a-z0-9.+-]{4,}/g) ?? []).filter(
+    (token) => !GENERIC_TOPIC_TOKENS.has(token)
+  );
+  const uniqueNeedles = Array.from(new Set(needles));
+  return items.filter((item) => {
+    if (isPlaceholderIntel(item)) return false;
+    if (uniqueNeedles.length === 0) return true;
+    const hay = `${item.title} ${item.snippet} ${item.url || ""}`.toLowerCase();
+    return uniqueNeedles.some((needle) => hay.includes(needle));
+  });
+}
+
 export function buildAngleOptions(topicTitle: string): AngleOption[] {
   const clean = clipTopicLabel(topicTitle.trim() || "该主题", 28);
   return [

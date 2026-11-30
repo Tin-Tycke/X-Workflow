@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildDraftPrompt } from "@/lib/research";
+import { buildDraftPrompt, selectOnTopicIntel } from "@/lib/research";
 import {
   collectCitationLinks,
   countArticleChars,
@@ -112,6 +112,8 @@ describe("English-region quality path", () => {
       true
     );
     expect(links.some((url) => url.includes("example.com"))).toBe(false);
+    const filtered = selectOnTopicIntel(project.intelItems, TOPIC);
+    expect(filtered.map((item) => item.id)).toEqual(["g1", "g2"]);
 
     expect(isCaptionComplete("建议截取 Gemini 控制台").ok).toBe(false);
     expect(isCaptionComplete("placeholder caption").ok).toBe(false);

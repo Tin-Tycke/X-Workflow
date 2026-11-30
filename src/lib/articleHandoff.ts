@@ -7,7 +7,7 @@ import {
   runPublishChecks,
 } from "@/lib/publishing";
 import { validateProviderConfig } from "@/lib/providers";
-import { buildDraftPrompt, type GeneratedDraftPayload } from "@/lib/research";
+import { buildDraftPrompt, selectOnTopicIntel, type GeneratedDraftPayload } from "@/lib/research";
 import { useSettingsStore } from "@/store/useSettingsStore";
 import { useWorkflowStore } from "@/store/useWorkflowStore";
 import type { ArticleProject, ArticleSection, IntelItem } from "@/types/workflow";
@@ -150,7 +150,7 @@ export async function gatherPublicIntel(
       };
     }
     const data = (await res.json()) as { items?: IntelItem[]; notice?: string };
-    const items = Array.isArray(data.items) ? data.items : [];
+    const items = selectOnTopicIntel(Array.isArray(data.items) ? data.items : [], query);
     return {
       items,
       notice:
