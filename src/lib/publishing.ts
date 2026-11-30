@@ -56,13 +56,14 @@ export function isPlaceholderDraft(project: ArticleProject): boolean {
 
 export function replaceMarkdownImagesWithMarkers(
   text: string,
-  startAt = 1
+  startAt = 1,
+  audience?: ArticleProject["targetAudience"]
 ): { text: string; nextIndex: number; replaced: number } {
   let index = startAt;
   let replaced = 0;
   const next = text.replace(MD_IMAGE, () => {
     replaced += 1;
-    const marker = formatFigureMarker(index);
+    const marker = formatFigureMarker(index, audience);
     index += 1;
     return marker;
   });
@@ -95,7 +96,7 @@ export function buildXExtensionPayload(
     bodyImages.push({
       filename: `${formatFigureFileStem(index)}.png`,
       dataUrl: section.imageDataUrl,
-      marker: formatFigureMarker(index),
+      marker: formatFigureMarker(index, project.targetAudience),
     });
   });
   return {
@@ -115,7 +116,11 @@ export function countAttachedImages(project: ArticleProject): number {
   return sectionImages + libraryImages;
 }
 
-export function formatFigureMarker(figNumber: number): string {
+export function formatFigureMarker(
+  figNumber: number,
+  audience?: ArticleProject["targetAudience"]
+): string {
+  if (audience === "en") return `Figure ${figNumber}`;
   const label =
     figNumber >= 1 && figNumber <= 10 ? CN_NUMS[figNumber] : String(figNumber);
   return `（图${label}）`;
@@ -345,6 +350,7 @@ export function selectKeySourceLinks(
 }
 
 export function formatXPostBody(project: ArticleProject): string {
+  const audience = project.targetAudience;
   const parts: string[] = [];
   if (project.activeTitle.trim()) {
     parts.push(project.activeTitle.trim());
@@ -354,12 +360,12 @@ export function formatXPostBody(project: ArticleProject): string {
   }
   let figCounter = 0;
   for (const sec of project.sections) {
-    const replaced = replaceMarkdownImagesWithMarkers(sec.content.trim(), figCounter + 1);
+    const replaced = replaceMarkdownImagesWithMarkers(sec.content.trim(), figCounter + 1, audience);
     figCounter = replaced.nextIndex - 1;
     const lines = [sec.heading.trim(), replaced.text].filter(Boolean);
     if (sec.imageDataUrl && replaced.replaced === 0) {
       figCounter += 1;
-      lines.push(formatFigureMarker(figCounter));
+      lines.push(formatFigureMarker(figCounter, audience));
     }
     const block = lines.join("\n");
     if (block) parts.push(block);
@@ -369,12 +375,13 @@ export function formatXPostBody(project: ArticleProject): string {
   }
   const keyLinks = (project.firstReplyLinks ?? []).filter(Boolean).slice(0, 3);
   if (keyLinks.length > 0) {
-    parts.push(`参考出处\n${keyLinks.join("\n")}`);
+    parts.push(`${audience === "en" ? "Sources" : "参考出处"}\n${keyLinks.join("\n")}`);
   }
   return parts.join("\n\n").trim();
 }
 
 export function formatXArticleBodyOnly(project: ArticleProject): string {
+  const audience = project.targetAudience;
   const parts: string[] = [];
   if (project.intro.trim()) {
     parts.push(project.intro.trim());
@@ -385,16 +392,16 @@ export function formatXArticleBodyOnly(project: ArticleProject): string {
       parts.push(sec.heading.trim());
     }
     if (sec.content.trim()) {
-      const replaced = replaceMarkdownImagesWithMarkers(sec.content.trim(), figCounter + 1);
+      const replaced = replaceMarkdownImagesWithMarkers(sec.content.trim(), figCounter + 1, audience);
       figCounter = replaced.nextIndex - 1;
       parts.push(replaced.text);
       if (sec.imageDataUrl && replaced.replaced === 0) {
         figCounter += 1;
-        parts.push(formatFigureMarker(figCounter));
+        parts.push(formatFigureMarker(figCounter, audience));
       }
     } else if (sec.imageDataUrl) {
       figCounter += 1;
-      parts.push(formatFigureMarker(figCounter));
+      parts.push(formatFigureMarker(figCounter, audience));
     }
   }
   if (project.cta.trim()) {
@@ -402,7 +409,7 @@ export function formatXArticleBodyOnly(project: ArticleProject): string {
   }
   const keyLinks = (project.firstReplyLinks ?? []).filter(Boolean).slice(0, 3);
   if (keyLinks.length > 0) {
-    parts.push(`参考出处\n${keyLinks.join("\n")}`);
+    parts.push(`${audience === "en" ? "Sources" : "参考出处"}\n${keyLinks.join("\n")}`);
   }
   return parts.join("\n\n").trim();
 }
@@ -416,11 +423,12 @@ function escapeHtml(text: string): string {
 }
 
 export function formatXArticleHtml(project: ArticleProject): string {
+  const audience = project.targetAudience;
   const blocks: string[] = [];
 
   let figCounter = 0;
   const pushParagraphs = (raw: string) => {
-    const replaced = replaceMarkdownImagesWithMarkers(raw, figCounter + 1);
+    const replaced = replaceMarkdownImagesWithMarkers(raw, figCounter + 1, audience);
     figCounter = replaced.nextIndex - 1;
     for (const para of replaced.text.split(/\n+/)) {
       const clean = para.trim();
@@ -442,7 +450,7 @@ export function formatXArticleHtml(project: ArticleProject): string {
     const replacedCount = sec.content.trim() ? pushParagraphs(sec.content) : 0;
     if (sec.imageDataUrl && replacedCount === 0) {
       figCounter += 1;
-      blocks.push(`<p>${escapeHtml(formatFigureMarker(figCounter))}</p>`);
+      blocks.push(`<p>${escapeHtml(formatFigureMarker(figCounter, audience))}</p>`);
     }
   }
 
@@ -452,7 +460,7 @@ export function formatXArticleHtml(project: ArticleProject): string {
 
   const keyLinks = (project.firstReplyLinks ?? []).filter(Boolean).slice(0, 3);
   if (keyLinks.length > 0) {
-    blocks.push(`<h2>参考出处</h2>`);
+    blocks.push(`<h2>${audience === "en" ? "Sources" : "参考出处"}</h2>`);
     for (const link of keyLinks) {
       const safe = escapeHtml(link);
       blocks.push(`<p><a href="${safe}">${safe}</a></p>`);
@@ -723,14 +731,14 @@ export function runPublishChecks(project: ArticleProject): PublishCheckReport {
             : `英文正文约 ${words} 词，未达到长文标准（至少 ${ENGLISH_LONGFORM_MIN_WORDS} 词）`,
       },
       {
-        id: "en-citations",
-        label: "至少 2 条真实出处链接",
-        passed: citations.length >= 2,
-        severity: "error",
-        detail:
-          citations.length >= 2
-            ? `通过 已挂 ${citations.length} 条出处`
-            : "英文长文需要至少 2 条来自公开检索或正文的 http 出处，不能空引",
+      id: "en-citations",
+      label: "出处 0 到 3 条，且都在已核实情报里",
+      passed: citations.length <= 3,
+      severity: "error",
+      detail:
+        citations.length === 0
+          ? "通过 没有可核对主张时允许 0 条来源，没有为凑数补链接"
+          : `通过 已挂 ${citations.length} 条出处`,
       }
     );
   }

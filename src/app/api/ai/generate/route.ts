@@ -1,10 +1,13 @@
 import { NextResponse } from "next/server";
 import {
   AI_GENERATE_TIMEOUT_MS,
+  alignDraftSources,
   httpStatusForDraftParse,
   parseDraftFromAIResponse,
+  stripAuthorGloss,
+  voiceRulesForAudience,
 } from "@/lib/research";
-import { DEFAULT_VOICE_RULES, SYSTEM_PROMPT_EN } from "@/lib/styleRules";
+import { SYSTEM_PROMPT_EN, SYSTEM_PROMPT_ZH } from "@/lib/styleRules";
 import type { ProviderConfig } from "@/types/workflow";
 
 interface GenerateRequestBody {
@@ -13,14 +16,6 @@ interface GenerateRequestBody {
   voiceRules?: string;
   targetAudience?: "zh-CN" | "zh-TW" | "en";
 }
-
-const SYSTEM_BASE = `你正在代笔一位极其厌恶 AI 腔的中文 X 科技博主。
-核心红线：
-1. 说人话，句子短，干练直接，绝对禁止任何 AI 腔、铺垫表态（如「先说人话」「不得不说」「值得关注的是」）。
-2. 全文严禁使用间隔号「·」，分隔一律用空格。
-3. 第一人称视角，只写基于真实核实素材的内容，绝不编造体验和数字。
-4. 禁止整齐分点（一、二、三或 1. 2. 3. 排比），机制落到具体场景举例。
-5. 结尾用冷静判断收束，禁止「我打算……」和「评论区聊聊」「你怎么看」这类互动提问。`;
 
 async function callGemini(
   provider: GenerateRequestBody["provider"],
@@ -106,10 +101,11 @@ export async function POST(request: Request) {
       );
     }
 
+    const rules = voiceRulesForAudience(body.targetAudience, body.voiceRules || "");
     const systemInstruction =
       body.targetAudience === "en"
-        ? `${SYSTEM_PROMPT_EN}\n\n${body.voiceRules?.trim() || ""}`.trim()
-        : `${SYSTEM_BASE}\n\n${body.voiceRules?.trim() || DEFAULT_VOICE_RULES}`;
+        ? `${SYSTEM_PROMPT_EN}\n\n${rules}`
+        : `${SYSTEM_PROMPT_ZH}\n\n${rules}`;
 
     const rawText =
       body.provider.protocol === "gemini"
@@ -127,8 +123,10 @@ export async function POST(request: Request) {
         { status: httpStatusForDraftParse(parsed) }
       );
     }
+    const aligned = alignDraftSources(parsed.draft, body.prompt || "");
+    const draft = body.targetAudience === "en" ? aligned : stripAuthorGloss(aligned);
 
-    return NextResponse.json({ draft: parsed.draft, rawText });
+    return NextResponse.json({ draft, rawText });
   } catch (err) {
     const message = err instanceof Error ? err.message : "调用 AI 接口失败";
     return NextResponse.json({ error: message }, { status: 500 });

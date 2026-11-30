@@ -16,7 +16,8 @@ describe("WorkflowApp full 7-upgrade experience", () => {
     render(<WorkflowApp />);
     expect(screen.getByText("建议先写")).toBeInTheDocument();
     expect(screen.getByText("RH-Lean验证边界")).toBeInTheDocument();
-    expect(screen.getByText("中文区标签（主战场不在 X，只作选题依据）")).toBeInTheDocument();
+    expect(screen.getByText("中文区快捷标签（写成 X 长文，热度来自中文平台）")).toBeInTheDocument();
+    expect(screen.queryByText(/推荐 9/)).not.toBeInTheDocument();
     expect(screen.getByText("面向英文区")).toBeInTheDocument();
     fireEvent.click(screen.getByText("面向英文区"));
     fireEvent.click(
@@ -30,7 +31,8 @@ describe("WorkflowApp full 7-upgrade experience", () => {
     expect(filled.targetAudience).toBe("en");
     expect(runPublishChecks(filled).ready).toBe(false);
     expect(screen.getByText("网页版 Prompt（可直接选中复制）")).toBeInTheDocument();
-    expect(screen.getAllByText("只重写这一段").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("重写本段").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("按意见改本段").length).toBeGreaterThan(0);
   });
 
   it("turns a typed topic into a draft and fills a labeled web-AI paste", () => {
@@ -55,6 +57,10 @@ describe("WorkflowApp full 7-upgrade experience", () => {
 引言：模型变强之后，卡住创作者的不是没词，是没有判断。
 ## 写作流程被压成一次对话
 判断仍然得自己下。
+## 结构不是判断
+模型把提纲写满，判断还是作者的。
+## 出处要能打开
+没有链接的数字不能进正文。
 结尾：模型能把结构写满，写不满判断。
 封面标题：写作流程被压扁
 封面副标题：判断还是得自己下`,
@@ -68,7 +74,7 @@ describe("WorkflowApp full 7-upgrade experience", () => {
     expect(project.sections[0].heading).toBe("写作流程被压成一次对话");
     expect(project.sections[0].content).not.toContain("封面标题");
     expect(project.cta).toContain("写不满判断");
-    expect(project.cover.title).toBe("写作流程被压扁");
+    expect(project.cover.title).toBe(project.activeTitle);
     expect(project.cover.subtitle).toBe("判断还是得自己下");
   });
 

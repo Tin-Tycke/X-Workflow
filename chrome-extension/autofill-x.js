@@ -139,8 +139,12 @@
 
   function tryInsertBodyImages(images) {
     if (!images || !images.length) return true;
-    const input = document.querySelector('input[type="file"]');
-    if (!input || typeof DataTransfer === "undefined") return false;
+    const inputs = Array.from(document.querySelectorAll('input[type="file"]'));
+    const coverInput = inputs[0];
+    const bodyInput = inputs.find((input) => input !== coverInput);
+    if (!bodyInput || bodyInput === coverInput || typeof DataTransfer === "undefined") {
+      return false;
+    }
     try {
       const transfer = new DataTransfer();
       images.forEach((image, index) => {
@@ -149,8 +153,8 @@
         transfer.items.add(dataUrlToFile(image.dataUrl, filename));
       });
       if (!transfer.files.length) return false;
-      input.files = transfer.files;
-      input.dispatchEvent(new Event("change", { bubbles: true }));
+      bodyInput.files = transfer.files;
+      bodyInput.dispatchEvent(new Event("change", { bubbles: true }));
       return true;
     } catch (err) {
       return false;
@@ -215,7 +219,9 @@
         okTitle && okBody && okCover && okImages
       );
       statusEl.textContent = fullyAutomatic
-        ? `标题:${okTitle ? "✓" : "待点"} 正文:${okBody ? "✓" : "待点"}`
+        ? `标题、正文、封面和配图已填入。请在 X 上核对后点发布。`
+        : bodyImages.length > 0 && !okImages
+        ? "正文配图没有单独的上传位置，没有写入封面框。请手动上传正文图，再在 X 上点发布。"
         : "填入未完全自动：配图可能需手动上传，需在 X 上自行点发布";
       return { fullyAutomatic };
     };

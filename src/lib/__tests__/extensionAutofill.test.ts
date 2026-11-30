@@ -36,5 +36,7 @@ describe("chrome-extension autofill-x.js safety & reliability invariants", () =>
     expect(autofillSource).toContain("xwf-links");
     expect(autofillSource).toContain("firstReplyLinks");
     expect(autofillSource).toContain("navigator.clipboard.writeText");
+    expect(autofillSource).toContain("bodyInput === coverInput");
+    expect(autofillSource).toContain("没有写入封面框");
   });
 });

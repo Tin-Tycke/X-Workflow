@@ -443,6 +443,67 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
     }
   };
 
+  const handleRewriteParagraph = async (sectionId: string, userNote?: string) => {
+    const sec = project.sections.find((section) => section.id === sectionId);
+    if (!sec) return;
+    if (!isApiReady) {
+      setSectionPasteId(sectionId);
+      setSectionPaste("");
+      return;
+    }
+    const paragraph = sec.paragraphs?.[0];
+    setSectionBusyId(sectionId);
+    try {
+      const res = await fetch("/api/ai/ideate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          task: "rewrite-paragraph",
+          targetAudience: project.targetAudience,
+          provider: {
+            id: currentProvider.id,
+            protocol: currentProvider.protocol,
+            apiKey: currentProvider.apiKey,
+            baseUrl: currentProvider.baseUrl,
+            model: currentProvider.model,
+          },
+          voiceRules: author.voiceRules,
+          articleTitle: project.activeTitle,
+          sectionHeading: sec.heading,
+          paragraphId: paragraph?.id || `${sectionId}-1`,
+          paragraphText: paragraph?.text || sec.content,
+          paragraphGloss: project.targetAudience === "en" ? paragraph?.zhGloss || sec.zhGloss : undefined,
+          userNote,
+          sourcesJson: JSON.stringify(project.firstReplyLinks ?? []),
+          articleContext: project.sections.map((section) => section.content).join("\n\n"),
+        }),
+      });
+      const data = (await res.json()) as {
+        paragraph?: { en?: string; text?: string; zhGloss?: string };
+        error?: string;
+      };
+      const next = data.paragraph?.text || data.paragraph?.en;
+      if (!res.ok || !next) {
+        setErrorMsg(data.error || "这一段没有改成");
+        return;
+      }
+      pushUndoSnapshot("重写本段前");
+      updateSection(sectionId, {
+        content: next.trim(),
+        zhGloss: project.targetAudience === "en" ? data.paragraph?.zhGloss : undefined,
+        paragraphs: [
+          {
+            id: paragraph?.id || `${sectionId}-1`,
+            text: next.trim(),
+            zhGloss: project.targetAudience === "en" ? data.paragraph?.zhGloss : undefined,
+          },
+        ],
+      });
+    } finally {
+      setSectionBusyId(null);
+    }
+  };
+
   const applySectionReplacement = (sectionId: string, raw: string) => {
     const trimmed = raw.trim();
     if (!trimmed) return;
@@ -911,17 +972,23 @@ export function StepDraft({ onOpenSettings }: StepDraftProps) {
 
                   <button
                     type="button"
-                    onClick={() => {
-                      if (isApiReady) {
-                        void handleSectionAssist(section.id, "rewrite");
-                        return;
-                      }
-                      setSectionPasteId(section.id);
-                      setSectionPaste("");
-                    }}
+                    onClick={() => void handleRewriteParagraph(section.id)}
                     className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-medium text-indigo-700"
                   >
-                    只重写这一段
+                    重写本段
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (opinionSectionId === section.id && opinionDraft.trim()) {
+                        void handleRewriteParagraph(section.id, opinionDraft);
+                        return;
+                      }
+                      setOpinionSectionId(section.id);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 text-xs font-medium text-indigo-700"
+                  >
+                    按意见改本段
                   </button>
 
                   <button

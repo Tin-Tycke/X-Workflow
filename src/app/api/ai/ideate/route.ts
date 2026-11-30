@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
-import { DEFAULT_VOICE_RULES, DEFAULT_VOICE_RULES_EN, SYSTEM_PROMPT_EN, sanitizeVoiceText } from "@/lib/styleRules";
+import { REWRITE_PARAGRAPH_EN, REWRITE_PARAGRAPH_ZH } from "@/lib/promptPacks";
+import { voiceRulesForAudience } from "@/lib/research";
+import { SYSTEM_PROMPT_EN, SYSTEM_PROMPT_ZH, sanitizeVoiceText } from "@/lib/styleRules";
 import type { ProviderConfig } from "@/types/workflow";
 
 interface IdeateRequest {
@@ -9,7 +11,9 @@ interface IdeateRequest {
     | "summarize-topics"
     | "section-assist"
     | "localize-article"
-    | "cover-copy";
+    | "cover-copy"
+    | "rewrite-paragraph"
+    | "gloss-paragraph";
   provider: Pick<
     ProviderConfig,
     "id" | "protocol" | "apiKey" | "baseUrl" | "model"
@@ -27,6 +31,12 @@ interface IdeateRequest {
   sectionHeading?: string;
   sectionContent?: string;
   userOpinion?: string;
+  paragraphId?: string;
+  paragraphText?: string;
+  paragraphGloss?: string;
+  sourcesJson?: string;
+  articleContext?: string;
+  userNote?: string;
   referenceInput?: string;
   // For localize-article
   targetLanguage?: "zh-CN" | "zh-TW" | "en";
@@ -114,7 +124,34 @@ export async function POST(request: Request) {
       );
     }
 
-    const rules = body.voiceRules?.trim() || DEFAULT_VOICE_RULES;
+    const rules = voiceRulesForAudience(body.targetAudience, body.voiceRules || "");
+
+    if (body.task === "rewrite-paragraph" || body.task === "gloss-paragraph") {
+      const english = body.targetAudience === "en";
+      if (!english && body.task === "gloss-paragraph") {
+        return NextResponse.json({ error: "中文稿没有概要层" }, { status: 400 });
+      }
+      const template = english ? REWRITE_PARAGRAPH_EN : REWRITE_PARAGRAPH_ZH;
+      const prompt = template
+        .replaceAll("{{VOICE_RULES_EN}}", rules)
+        .replaceAll("{{VOICE_RULES_ZH}}", rules)
+        .replaceAll("{{ACTIVE_TITLE}}", body.articleTitle || "")
+        .replaceAll("{{SECTION_HEADING}}", body.sectionHeading || "")
+        .replaceAll("{{PARAGRAPH_ID}}", body.paragraphId || "p-1")
+        .replaceAll("{{ACTION}}", body.userNote ? "revise" : "rewrite")
+        .replaceAll("{{USER_NOTE_BLOCK}}", body.userNote ? `User note: ${body.userNote}` : "")
+        .replaceAll("{{SOURCES_JSON}}", body.sourcesJson || "[]")
+        .replaceAll("{{ARTICLE_CONTEXT}}", body.articleContext || body.sectionContent || "")
+        .replaceAll("{{CURRENT_EN}}", body.paragraphText || body.sectionContent || "")
+        .replaceAll("{{CURRENT_TEXT}}", body.paragraphText || body.sectionContent || "")
+        .replaceAll("{{CURRENT_ZH_GLOSS}}", english ? body.paragraphGloss || "" : "");
+      const raw = await callModel(
+        body.provider,
+        english ? SYSTEM_PROMPT_EN : SYSTEM_PROMPT_ZH,
+        prompt
+      );
+      return NextResponse.json({ paragraph: extractJson(raw), raw });
+    }
 
     if (body.task === "angles-and-formats") {
       const prompt = [
@@ -311,9 +348,7 @@ export async function POST(request: Request) {
 
       const raw = await callModel(
         body.provider,
-        english
-          ? `${SYSTEM_PROMPT_EN}\n\n${DEFAULT_VOICE_RULES_EN}`
-          : `严格遵守以下口吻铁律：\n${rules}`,
+        english ? `${SYSTEM_PROMPT_EN}\n\n${rules}` : `${SYSTEM_PROMPT_ZH}\n\n${rules}`,
         prompt
       );
       const text = sanitizeVoiceText(raw);

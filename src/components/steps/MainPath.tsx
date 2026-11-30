@@ -37,9 +37,11 @@ export function MainPath() {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const audience = project.targetAudience ?? "zh-CN";
+
   useEffect(() => {
-    setTargetAudience("en");
     let cancelled = false;
+    const channel = audience === "en" ? "english" : "chinese";
     fetch("/api/hot-sources")
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { items?: HotSourceItem[] } | null) => {
@@ -49,7 +51,7 @@ export function MainPath() {
       .catch(() => {
         // recommendations still come from the local list
       });
-    fetch("/api/trends?channel=english")
+    fetch(`/api/trends?channel=${channel}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { topics?: HotTopic[] } | null) => {
         if (cancelled || !data?.topics?.length) return;
@@ -61,7 +63,7 @@ export function MainPath() {
     return () => {
       cancelled = true;
     };
-  }, [setTargetAudience]);
+  }, [audience]);
 
   const recommended = topics[0];
   const refinements = picked
@@ -80,14 +82,11 @@ export function MainPath() {
     if (gathered.items.length > 0) setIntelItems(gathered.items);
     setNotice(gathered.notice);
     if (!isApiReady) {
-      const latest = useWorkflowStore.getState().project;
-      try {
-        await navigator.clipboard.writeText(
-          buildDraftPrompt({ project: latest, author })
-        );
-      } catch {
-        setNotice(`${gathered.notice} Prompt 在成稿页可以直接复制。`);
-      }
+      setNotice(
+        gathered.notice
+          ? `${gathered.notice} 成稿页可以复制 Prompt，不会在这一步自动写入剪贴板。`
+          : "成稿页可以复制 Prompt，不会在这一步自动写入剪贴板。"
+      );
       setBusy(false);
       return;
     }
@@ -106,7 +105,7 @@ export function MainPath() {
           系统建议先写这篇
         </h2>
         <p className="text-xs text-zinc-500">
-          先看推荐，再把题目收束成一句。定稿后一次生成英文长文，不用先搜热点、选方向、选形态。
+          先看推荐，再把题目收束成一句。中文区和英文区都在这里一次写成 X 长文。
         </p>
       </div>
 
@@ -154,7 +153,7 @@ export function MainPath() {
             黄仁勋复职行情（谨慎，不追短讯）
           </span>
         </div>
-        <div className="text-xs text-zinc-500">中文区标签（主战场不在 X，只作选题依据）</div>
+        <div className="text-xs text-zinc-500">中文区快捷标签（写成 X 长文，热度来自中文平台）</div>
         <div className="flex flex-wrap gap-1.5">
           {["神舟返回与出舱细节", "黎曼猜想人类能否读懂", "A股融资保证金下调"].map((tag) => (
             <button
@@ -172,7 +171,17 @@ export function MainPath() {
       {hotItems.length > 0 && !picked && (
         <div className="space-y-2">
           <div className="text-xs font-medium text-zinc-700">刚拉到的热榜（已裁成短字段）</div>
-          {hotItems.slice(0, 5).map((item) => (
+          {hotItems
+            .filter((item) =>
+              audience === "en"
+                ? item.source === "Hacker News" || item.source === "Google News 英文"
+                : item.source === "微博热搜" ||
+                  item.source === "百度热搜" ||
+                  item.source === "知乎热榜" ||
+                  item.source === "Google News 中文"
+            )
+            .slice(0, 5)
+            .map((item) => (
             <button
               key={`${item.source}-${item.title}`}
               type="button"
@@ -216,7 +225,7 @@ export function MainPath() {
                     建议先写
                   </span>
                 )}
-                <span>推荐 {topic.recommendScore}</span>
+                <span>{topic.offline || topic.heat === "示例" ? "示例" : topic.source}</span>
               </div>
               <div className="text-sm font-semibold text-zinc-900">{topic.title}</div>
               {topic.zhSummary && (
@@ -256,7 +265,7 @@ export function MainPath() {
             className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-medium text-white disabled:opacity-40"
           >
             <Sparkles className="h-3.5 w-3.5" />
-            题目定了，生成英文长文
+            {audience === "en" ? "题目定了，生成英文长文" : "题目定了，生成中文长文"}
           </button>
         </div>
       )}

@@ -8,8 +8,9 @@ import {
 describe("voice rules & anti-AI-slop linter", () => {
   it("includes key user voice rules", () => {
     expect(DEFAULT_VOICE_RULES).toContain("禁用间隔号「·」");
-    expect(DEFAULT_VOICE_RULES).toContain("禁止铺垫表态");
-    expect(DEFAULT_VOICE_RULES).toContain("链接放首评");
+    expect(DEFAULT_VOICE_RULES).toContain("禁止铺垫开场");
+    expect(DEFAULT_VOICE_RULES).toContain("首评链接");
+    expect(DEFAULT_VOICE_RULES).not.toContain("中文 X 科技博主");
   });
 
   it("strips middle dots and forbidden AI-slop openers", () => {

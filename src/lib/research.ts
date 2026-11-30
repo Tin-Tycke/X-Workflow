@@ -9,21 +9,42 @@ import type {
   TrendChannel,
 } from "@/types/workflow";
 import { PLACEHOLDER_DRAFT_MARK } from "@/lib/publishing";
-import { DEFAULT_VOICE_RULES, DEFAULT_VOICE_RULES_EN, sanitizeVoiceText } from "@/lib/styleRules";
+import {
+  DEFAULT_VOICE_RULES_EN,
+  DEFAULT_VOICE_RULES_ZH,
+  LEGACY_DEFAULT_VOICE_RULES,
+  sanitizeVoiceText,
+} from "@/lib/styleRules";
+import {
+  DRAFT_PROMPT_EN,
+  DRAFT_PROMPT_ZH,
+  scriptRuleFor,
+} from "@/lib/promptPacks";
 import { convertToTraditional } from "@/lib/scriptConvert";
 import { getContentModeMeta } from "@/lib/templates";
+
+export interface DraftParagraph {
+  id: string;
+  text: string;
+  zhGloss?: string;
+  imageCaption?: string;
+}
 
 export interface GeneratedDraftPayload {
   titleCandidates: string[];
   activeTitle: string;
   intro: string;
+  introParagraphs?: DraftParagraph[];
   sections: Array<{
     heading: string;
+    headingZhGloss?: string;
     content: string;
     imageCaption?: string;
     zhGloss?: string;
+    paragraphs?: DraftParagraph[];
   }>;
   cta: string;
+  ctaParagraphs?: DraftParagraph[];
   firstReplyLinks?: string[];
   coverTitle?: string;
   coverSubtitle?: string;
@@ -417,7 +438,8 @@ export function getDefaultHotTopics(query = ""): HotTopic[] {
       source: "OpenAI",
       channel: "english",
       url: "https://openai.com/news/",
-      heat: "推荐 96",
+      heat: "示例",
+      offline: true,
     },
     {
       id: "hot-chip-policy",
@@ -429,7 +451,8 @@ export function getDefaultHotTopics(query = ""): HotTopic[] {
       source: "Reuters Technology",
       channel: "english",
       url: "https://www.reuters.com/technology/",
-      heat: "推荐 94",
+      heat: "示例",
+      offline: true,
     },
     {
       id: "hot-x-grok-hot",
@@ -441,7 +464,8 @@ export function getDefaultHotTopics(query = ""): HotTopic[] {
       source: "X-Grok 热点",
       channel: "x-grok",
       url: "https://grok.com",
-      heat: "推荐 92",
+      heat: "示例",
+      offline: true,
     },
     {
       id: "hot-lmarena-rank",
@@ -453,7 +477,8 @@ export function getDefaultHotTopics(query = ""): HotTopic[] {
       source: "Artificial Analysis",
       channel: "leaderboards",
       url: "https://artificialanalysis.ai/",
-      heat: "推荐 90",
+      heat: "示例",
+      offline: true,
     },
     {
       id: "hot-stock-ai-capex",
@@ -465,7 +490,8 @@ export function getDefaultHotTopics(query = ""): HotTopic[] {
       source: "TechCrunch AI",
       channel: "english",
       url: "https://techcrunch.com/category/artificial-intelligence/",
-      heat: "推荐 89",
+      heat: "示例",
+      offline: true,
     },
     {
       id: "hot-betteropc",
@@ -477,7 +503,8 @@ export function getDefaultHotTopics(query = ""): HotTopic[] {
       source: "BetterOPC",
       channel: "chinese",
       url: "https://betteropc.com",
-      heat: "推荐 88",
+      heat: "示例",
+      offline: true,
     },
     {
       id: "hot-youtube-review",
@@ -489,7 +516,8 @@ export function getDefaultHotTopics(query = ""): HotTopic[] {
       source: "YouTube 科技",
       channel: "youtube",
       url: "https://www.youtube.com/results?search_query=AI+local+first+tools+review",
-      heat: "推荐 86",
+      heat: "示例",
+      offline: true,
     },
     {
       id: "hot-reddit-localllama",
@@ -501,7 +529,8 @@ export function getDefaultHotTopics(query = ""): HotTopic[] {
       source: "Reddit",
       channel: "reddit",
       url: "https://www.reddit.com/r/LocalLLaMA/",
-      heat: "推荐 85",
+      heat: "示例",
+      offline: true,
     },
     {
       id: "hot-verge-hardware",
@@ -513,7 +542,8 @@ export function getDefaultHotTopics(query = ""): HotTopic[] {
       source: "The Verge AI",
       channel: "english",
       url: "https://www.theverge.com/ai-artificial-intelligence",
-      heat: "推荐 83",
+      heat: "示例",
+      offline: true,
     },
   ];
 
@@ -565,11 +595,25 @@ export function voiceRulesForAudience(
   savedRules: string
 ): string {
   const saved = savedRules.trim();
+  const legacy =
+    !saved ||
+    saved === LEGACY_DEFAULT_VOICE_RULES.trim() ||
+    saved === DEFAULT_VOICE_RULES_ZH.trim() ||
+    /代笔一位|中文 X 科技博主/.test(saved);
+  const looksEnglish = /Write only what you have verified/.test(saved);
   if (audience === "en") {
-    const savedIsEnglish = /Write only what you have verified|Use "you" and "I"/.test(saved);
-    return savedIsEnglish ? saved : DEFAULT_VOICE_RULES_EN;
+    if (legacy || !looksEnglish) return DEFAULT_VOICE_RULES_EN;
+    return saved;
   }
-  return saved || DEFAULT_VOICE_RULES;
+  if (legacy || looksEnglish) return DEFAULT_VOICE_RULES_ZH;
+  return saved;
+}
+
+function fillPrompt(template: string, vars: Record<string, string>): string {
+  return Object.entries(vars).reduce(
+    (out, [key, value]) => out.replaceAll(`{{${key}}}`, value),
+    template
+  );
 }
 
 function buildEnglishLongformPrompt(input: {
@@ -579,69 +623,13 @@ function buildEnglishLongformPrompt(input: {
   intel: string;
   rules: string;
 }): string {
-  return `按下面的铁律，用第一人称写一篇给英文区读者看的 X Article。正文写透，不要注水。建议 900 到 1600 个英文单词，分 4 到 5 个有推进力的大段。结合已搜集的正反观点和具体场景。写完后在心里按「删掉 20–30% 填充」再收一稿，只返回终稿 JSON。
-
-本工具默认格式是 ARTICLE（标题、5:2 封面、分节、文内证据图、导出 Word）。不要改成线程或无标题长帖，除非选题信息里明确要求。
-
-【强制输出语言】
-titleCandidates、activeTitle、intro、sections.heading、sections.content、sections.imageCaption、cta、coverTitle、coverSubtitle 必须全部是地道英文。不要写成中文思维的英译。不要用中文标点。
-
-【给作者看的中文概要（不进发布正文）】
-同时输出 titleZhGloss、introZhGloss、每个 section 的 zhGloss、ctaZhGloss。用简体中文。每条 1 到 2 句，约 40 到 80 字。只概括这段的主张和关键证据（人名、数字、出处），不要翻译整段，不要加英文里没有的判断，不要写「本段将讨论」。
-
-【必须严格遵守的口吻与铁律】
-${input.rules}
-
-【结构与论点】
-- 标题必须有具体对象，加上可核对的主张或结果（数字、机制、反常识结论）。禁止 Tips for Better X in 2026、The Ultimate Guide、Everything You Need to Know 这类空题。
-- 第一句直接进入问题、结果、矛盾，或本身已含冲突的场景。不要时代背景，不要定义，不要人物小传热身。
-- 第三短段结束前，读者必须已经知道主主张、为什么是现在要写、读完能得到什么。结构预告只写一句，不要目录。
-- 全文一条脊柱：每一节推进一个支撑主主张的分论点。一段一事，段落 2 到 4 行；每 3 到 5 段一个小标题；关键洞察在该节里加粗一次。步骤或选项可以用列表，禁止把论证凑成三项对仗。
-- 非显而易见的主张后面立刻给证据：具名数据、一手链接、真实的第一手事实、前后对比、截图或嵌入原帖。禁止无出处的 studies show / experts say。估计值必须在同一节标明，不能在标题里装成官方总量。
-- 证据紧贴判断，不要只堆在文末。正文里要碰到最强反方意见并回答它，不要各打五十大板。
-- 产品或工具放在判断之后，不要一上来推销。
-- 新闻类留白、保住张力，不要写成电讯稿；方法/教程类写全。
-- 收束优先写读者能带走的一句结论，或今天能做的一步。提问不是首选结尾。如果一定要问，必须紧扣论点、读者答得出来，不能写成空洞或引流式提问。用了数据就指回原始文件或未决问题。允许一个与正文相关的轻 CTA。禁止复述各节、关注/转发漏斗、Let that sink in、空口号，以及 What do you think 这类互动诱饵。
-
-【篇幅】
-- 用英文单词计数，不要用汉字「字」。
-- 引言约 80 到 140 词；每节约 180 到 350 词，内部仍保持短段；收束 1 到 4 句。不够就写短，不要为凑长度加空段。
-
-【选题信息】
-主题：${input.topic}
-方向：${input.angle}
-形态：${input.modeName}
-
-【已核实的全面情报（只基于真实事实写，禁止编造）】
-${input.intel}
-
-【封面与配图】
-coverTitle：3 到 7 个英文单词，必须含对象和判断，不要 Tips/Ultimate Guide 腔，不要堆冒号。
-coverSubtitle：6 到 12 个英文单词，补一句赌注或后果。
-封面必须一眼能看出本文主题。文中图只放能证明或代替一段解释的图（图表、截图、流程、嵌入原帖），放在对应主张旁边。不要库存氛围图、装饰性 AI 插画、无来源数据图、文字卡。截不到就只给链接。引用他人帖必须保留作者与原链。
-
-【输出格式】
-严格只返回一个 JSON 对象，不要输出任何额外说明、不要包 Markdown、不要附自检清单：
-{
-  "titleCandidates": ["judgment title 1", "counterintuitive title 2", "conflict title 3", "stakes-for-a-real-person title 4"],
-  "activeTitle": "the recommended title (object + falsifiable claim)",
-  "titleZhGloss": "主标题的中文概要（主张+赌注）",
-  "intro": "First sentence is the problem, result, or contradiction. No throat-clearing.",
-  "introZhGloss": "引言的中文概要",
-  "sections": [
-    {
-      "heading": "short claim, not a topic label",
-      "content": "Develop one claim (180-350 words, 2-4 line paragraphs, blank lines between them, scenes + counterargument + evidence). Bold the key insight once. Where a real screenshot, chart, or embed is needed, put a standalone image marker on its own line: ![caption](images/01.png) (increment images/01.png, images/02.png, images/03.png).",
-      "zhGloss": "这段的中文概要：主张是什么，关键证据是什么",
-      "imageCaption": "which real screenshot, chart, or embed to use (no stock, no text cards)"
-    }
-  ],
-  "cta": "A reusable takeaway or one action for today. A question is not the preferred ending; if used, it must be tightly tied to the argument and answerable, never comment-bait. No recap, no follow/RT funnel.",
-  "ctaZhGloss": "收束句的中文概要",
-  "firstReplyLinks": ["all source links, also already cited next to the claims; collected here for the first reply"],
-  "coverTitle": "3-7 word cover title",
-  "coverSubtitle": "6-12 word subtitle"
-}`;
+  return fillPrompt(DRAFT_PROMPT_EN, {
+    VOICE_RULES_EN: input.rules,
+    TOPIC: input.topic,
+    ANGLE: input.angle,
+    MODE_NAME: input.modeName,
+    INTEL: input.intel,
+  });
 }
 
 export function buildDraftPrompt(params: {
@@ -669,58 +657,14 @@ export function buildDraftPrompt(params: {
   if (audience === "en") {
     return buildEnglishLongformPrompt({ topic, angle, modeName: modeMeta.name, intel, rules });
   }
-  const languageRule =
-    audience === "zh-TW"
-      ? "【强制输出语言】即使原始主题或情报是英文，全文所有字段（titleCandidates activeTitle intro sections cta coverTitle coverSubtitle）必须全部使用地道繁體中文，不可直接照搬英文标题。"
-      : "【强制输出语言】即使原始主题或情报是英文，全文所有字段（titleCandidates activeTitle intro sections cta coverTitle coverSubtitle）必须全部使用地道简体中文，不可直接照搬英文标题。";
-
-  return [
-    `按下面的写作铁律，用第一人称帮我写一篇深度 X 长文（长文才有流量，正文尽量扎实写透，建议 1500 到 2500 字，分 4 到 5 个有力度的大段落展开，结合搜集到的正反观点与具体场景，不要水字数，不要整齐分点排比）。`,
-    "",
-    languageRule,
-    "",
-    `【必须严格遵守的口吻与铁律】`,
-    rules,
-    "",
-    `【选题信息】`,
-    `主题：${topic}`,
-    `方向：${angle}`,
-    `形态：${modeMeta.name}`,
-    "",
-    `【已核实的全面情报（原文 / X 正反讨论 / Reddit / 数据视频，只基于真实事实写，禁止编造）】`,
-    intel,
-    "",
-    `【输出格式】`,
-    `优先只返回一个 JSON 对象，不要加开场白。字段如下：`,
-    `{`,
-    `  "titleCandidates": ["不同角度高点击标题1", "反常识标题2", "冲突感标题3", "生活影响标题4"],`,
-    `  "activeTitle": "最推荐的一句主标题（禁用间隔号）",`,
-    `  "intro": "第一句直接戳读者或直接下判断，禁止任何铺垫表态，短句干练",`,
-    `  "sections": [`,
-    `    { "heading": "观点小标题（可短狠准）", "content": "深入展开这一大观点（300-500字，段间留空行，结合具体场景、正反交锋和事实依据，不要整齐排比）。在需要证据图、实测截图或数据图支撑的位置，单独占一行输出标准图片占位标记：![证据图说明](images/01.png)（按出现顺序递增 images/01.png、images/02.png、images/03.png）", "imageCaption": "建议配哪张真实截图或数据图（不要写文字卡）" }`,
-    `  ],`,
-    `  "cta": "一句冷静有力的结论收束，绝对不要写我打算或评论区互动提问",`,
-    `  "firstReplyLinks": ["所有参考链接放这里，方便发在首评"],`,
-    `  "coverTitle": "适合 5:2 封面的简短冲击大标题（15字以内）",`,
-    `  "coverSubtitle": "一句补充副标题（25字以内）"`,
-    `}`,
-    ``,
-    `如果当前网页版不方便输出 JSON，就改用下面这种带标签的纯文本。标签必须独占行首，不要再写别的说明：`,
-    `标题：最推荐的一句主标题`,
-    `备选标题：`,
-    `- 不同角度标题`,
-    `- 反常识标题`,
-    `引言：第一句直接下判断`,
-    `## 观点小标题`,
-    `这一段写具体场景和事实，段间留空行。`,
-    `## 另一个观点小标题`,
-    `继续展开。`,
-    `结尾：一句冷静结论`,
-    `封面标题：15字以内`,
-    `封面副标题：25字以内`,
-    `参考链接：`,
-    `https://example.com/source`,
-  ].join("\n");
+  return fillPrompt(DRAFT_PROMPT_ZH, {
+    SCRIPT_RULE: scriptRuleFor(audience === "zh-TW" ? "zh-TW" : "zh-CN"),
+    VOICE_RULES_ZH: rules,
+    TOPIC: topic,
+    ANGLE: angle,
+    MODE_NAME: modeMeta.name,
+    INTEL: intel,
+  });
 }
 
 export interface DraftParseSuccess {
@@ -742,7 +686,46 @@ export const AI_GENERATE_TIMEOUT_MS = 120_000;
 export function isCompleteParsedDraft(draft: GeneratedDraftPayload): boolean {
   const title = draft.activeTitle.trim();
   if (!title || title === "未命名草稿") return false;
-  return draft.sections.some((section) => section.content.trim().length > 0);
+  if (!draft.intro.trim() || !draft.cta.trim()) return false;
+  const filled = draft.sections.filter((section) => section.content.trim().length > 0);
+  return filled.length >= 3 && filled.length <= 5;
+}
+
+export function alignDraftSources<T extends { firstReplyLinks?: string[] }>(
+  draft: T,
+  brief: string
+): T {
+  const allowed = [...brief.matchAll(/https?:\/\/[^\s"'<>)\]]+/g)].map((match) =>
+    match[0].replace(/[.,，。]+$/, "")
+  );
+  const kept: string[] = [];
+  for (const raw of draft.firstReplyLinks ?? []) {
+    const url = raw.trim();
+    const hit = allowed.find((item) => item === url || url.startsWith(item) || item.startsWith(url));
+    if (!hit || kept.includes(hit)) continue;
+    kept.push(hit);
+    if (kept.length >= 3) break;
+  }
+  return { ...draft, firstReplyLinks: kept };
+}
+
+export function stripAuthorGloss(draft: GeneratedDraftPayload): GeneratedDraftPayload {
+  const drop = (paragraphs?: DraftParagraph[]) =>
+    paragraphs?.map((paragraph) => ({ ...paragraph, zhGloss: undefined }));
+  return {
+    ...draft,
+    titleZhGloss: undefined,
+    introZhGloss: undefined,
+    ctaZhGloss: undefined,
+    introParagraphs: drop(draft.introParagraphs),
+    ctaParagraphs: drop(draft.ctaParagraphs),
+    sections: draft.sections.map((section) => ({
+      ...section,
+      zhGloss: undefined,
+      headingZhGloss: undefined,
+      paragraphs: drop(section.paragraphs),
+    })),
+  };
 }
 
 export function parseDraftFromAIResponse(raw: string): DraftParseResult {
@@ -820,7 +803,60 @@ function jsonChunks(raw: string): string[] {
 }
 
 function asCleanText(value: unknown): string {
-  return sanitizeVoiceText(String(value ?? ""));
+  return String(value ?? "").trim();
+}
+
+function readParagraphBlock(
+  value: unknown,
+  idPrefix: string
+): {
+  text: string;
+  gloss?: string;
+  imageCaption?: string;
+  paragraphs: DraftParagraph[];
+} {
+  if (typeof value === "string" || value == null) {
+    const text = asCleanText(value);
+    return {
+      text,
+      paragraphs: text ? [{ id: `${idPrefix}-1`, text }] : [],
+    };
+  }
+  if (typeof value !== "object") return { text: "", paragraphs: [] };
+  const obj = value as Record<string, unknown>;
+  const rows = Array.isArray(obj.paragraphs) ? obj.paragraphs : null;
+  if (!rows) {
+    const text = asCleanText(obj.en ?? obj.text ?? obj.content ?? "");
+    const gloss = asCleanText(obj.zhGloss);
+    return {
+      text,
+      gloss: gloss || undefined,
+      imageCaption: obj.imageCaption ? asCleanText(obj.imageCaption) : undefined,
+      paragraphs: text
+        ? [{ id: asCleanText(obj.id) || `${idPrefix}-1`, text, zhGloss: gloss || undefined }]
+        : [],
+    };
+  }
+  const paragraphs: DraftParagraph[] = [];
+  rows.forEach((row, index) => {
+    if (!row || typeof row !== "object") return;
+    const item = row as Record<string, unknown>;
+    const text = asCleanText(item.en ?? item.text ?? item.content ?? "");
+    if (!text) return;
+    const gloss = asCleanText(item.zhGloss);
+    paragraphs.push({
+      id: asCleanText(item.id) || `${idPrefix}-${index + 1}`,
+      text,
+      zhGloss: gloss || undefined,
+      imageCaption: item.imageCaption ? asCleanText(item.imageCaption) : undefined,
+    });
+  });
+  return {
+    text: paragraphs.map((paragraph) => paragraph.text).join("\n\n"),
+    gloss: paragraphs.map((paragraph) => paragraph.zhGloss).filter(Boolean).join("\n") || undefined,
+    imageCaption: paragraphs.find((paragraph) => paragraph.imageCaption)?.imageCaption,
+    paragraphs,
+  };
 }
 
 function normalizeDraftRecord(
@@ -828,21 +864,22 @@ function normalizeDraftRecord(
 ): GeneratedDraftPayload | null {
   const sectionSource = Array.isArray(parsed.sections) ? parsed.sections : [];
   const sections = sectionSource
-    .map((row) => {
+    .map((row, index) => {
       if (!row || typeof row !== "object") return null;
       const item = row as Record<string, unknown>;
       const heading = asCleanText(item.heading ?? item.title ?? "");
-      const content = asCleanText(item.content ?? item.body ?? item.text ?? "");
-      if (!heading && !content) return null;
-      const imageCaption = item.imageCaption
-        ? asCleanText(item.imageCaption)
-        : undefined;
-      const zhGloss = String(item.zhGloss ?? "").trim();
+      const block = Array.isArray(item.paragraphs)
+        ? readParagraphBlock({ paragraphs: item.paragraphs }, `p-s${index + 1}`)
+        : readParagraphBlock(item.content ?? item.body ?? item.text ?? "", `p-s${index + 1}`);
+      if (!heading && !block.text) return null;
+      const headingZhGloss = asCleanText(item.headingZhGloss);
       return {
         heading,
-        content,
-        imageCaption,
-        zhGloss: zhGloss ? sanitizeVoiceText(zhGloss) : undefined,
+        headingZhGloss: headingZhGloss || undefined,
+        content: block.text,
+        imageCaption: block.imageCaption || (item.imageCaption ? asCleanText(item.imageCaption) : undefined),
+        zhGloss: block.gloss || asCleanText(item.zhGloss) || undefined,
+        paragraphs: block.paragraphs,
       };
     })
     .filter((row): row is NonNullable<typeof row> => Boolean(row));
@@ -852,58 +889,48 @@ function normalizeDraftRecord(
     : Array.isArray(parsed.candidates)
     ? parsed.candidates
     : [];
-  const titleCandidates = candidateSource
-    .map((item) => asCleanText(item))
-    .filter(Boolean);
-  const activeTitle = asCleanText(
-    parsed.activeTitle ?? parsed.title ?? titleCandidates[0] ?? ""
-  );
-  const intro = asCleanText(parsed.intro ?? parsed.introduction ?? "");
-  const cta = asCleanText(parsed.cta ?? parsed.ending ?? parsed.conclusion ?? "");
-  if (!activeTitle && sections.length === 0 && !intro && !cta) return null;
+  const titleCandidates = candidateSource.map((item) => asCleanText(item)).filter(Boolean);
+  const activeTitle = asCleanText(parsed.activeTitle ?? parsed.title ?? titleCandidates[0] ?? "");
+  const introBlock = readParagraphBlock(parsed.intro ?? parsed.introduction ?? "", "p-intro");
+  const ctaBlock = readParagraphBlock(parsed.cta ?? parsed.ending ?? parsed.conclusion ?? "", "p-cta");
+  if (!activeTitle && sections.length === 0 && !introBlock.text && !ctaBlock.text) return null;
 
-  if (sections.length === 0 && typeof parsed.body === "string" && parsed.body.trim()) {
-    sections.push({
-      heading: "",
-      content: asCleanText(parsed.body),
-      imageCaption: undefined,
-      zhGloss: undefined,
-    });
-  }
-
+  const sourceRows = Array.isArray(parsed.sources) ? parsed.sources : [];
+  const sourceLinks = sourceRows
+    .map((row) => {
+      if (!row || typeof row !== "object") return "";
+      return asCleanText((row as { url?: unknown }).url);
+    })
+    .filter((item) => /^https?:\/\//i.test(item));
   const linkSource = Array.isArray(parsed.firstReplyLinks)
     ? parsed.firstReplyLinks
     : Array.isArray(parsed.links)
     ? parsed.links
     : [];
-  const firstReplyLinks = linkSource
+  const replyLinks = linkSource
     .map((item) => String(item).trim())
     .filter((item) => /^https?:\/\//i.test(item));
+  const firstReplyLinks = (sourceLinks.length > 0 ? sourceLinks : replyLinks).slice(0, 3);
   const title = activeTitle || titleCandidates[0] || "未命名草稿";
-  const coverTitle = parsed.coverTitle
-    ? asCleanText(parsed.coverTitle)
-    : undefined;
-  const coverSubtitle = parsed.coverSubtitle
-    ? asCleanText(parsed.coverSubtitle)
-    : undefined;
   const gloss = (value: unknown) => {
-    const text = String(value ?? "").trim();
-    return text ? sanitizeVoiceText(text) : undefined;
+    const text = asCleanText(value);
+    return text || undefined;
   };
 
   return {
     titleCandidates: titleCandidates.length > 0 ? titleCandidates : [title],
     activeTitle: title,
     titleZhGloss: gloss(parsed.titleZhGloss),
-    intro,
-    introZhGloss: gloss(parsed.introZhGloss),
-    sections:
-      sections.length > 0 ? sections : [{ heading: "", content: intro || title }],
-    cta,
-    ctaZhGloss: gloss(parsed.ctaZhGloss),
+    intro: introBlock.text,
+    introZhGloss: introBlock.gloss || gloss(parsed.introZhGloss),
+    introParagraphs: introBlock.paragraphs,
+    sections,
+    cta: ctaBlock.text,
+    ctaZhGloss: ctaBlock.gloss || gloss(parsed.ctaZhGloss),
+    ctaParagraphs: ctaBlock.paragraphs,
     firstReplyLinks,
-    coverTitle,
-    coverSubtitle,
+    coverTitle: parsed.coverTitle ? asCleanText(parsed.coverTitle) : undefined,
+    coverSubtitle: parsed.coverSubtitle ? asCleanText(parsed.coverSubtitle) : undefined,
   };
 }
 

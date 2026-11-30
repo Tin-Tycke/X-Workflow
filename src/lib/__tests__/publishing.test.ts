@@ -247,7 +247,7 @@ describe("social_publishing pre-flight checks", () => {
     };
     expect(countArticleWords(project)).toBeGreaterThanOrEqual(900);
     expect(runPublishChecks(project).items.find((item) => item.id === "en-citations")?.passed).toBe(
-      false
+      true
     );
 
     project.intelItems = [

@@ -99,9 +99,10 @@ describe("research, ranked Chinese summaries, and 4-type angle helpers", () => {
     expect(englishPrompt).toContain("900 到 1600 个英文单词");
     expect(englishPrompt).toContain("titleZhGloss");
     expect(englishPrompt).toContain("Write only what you have verified");
-    expect(englishPrompt).toContain("提问不是首选结尾");
-    expect(englishPrompt).toContain("A question is not the preferred ending");
-    expect(englishPrompt).not.toContain("收束三选一");
+    expect(englishPrompt).toContain("0 到 3 条");
+    expect(englishPrompt).toContain("p-intro-1");
+    expect(englishPrompt).toContain("不要把「能在回复里回答的具体问题」当成收束手段");
+    expect(englishPrompt).not.toContain("代笔一位");
     expect(englishPrompt).not.toContain("1500 到 2500 字");
     expect(englishPrompt).toContain("https://www.reuters.com/technology/nvidia-pause");
 
@@ -109,14 +110,19 @@ describe("research, ranked Chinese summaries, and 4-type angle helpers", () => {
       titleCandidates: ["OpenAI · 新动向"],
       activeTitle: "先说人话：OpenAI · 新动向",
       intro: "不得不说 这事比想象严重",
-      sections: [{ heading: "", content: "直接落到场景 · 实测结论" }],
+      sections: [
+        { heading: "入口", content: "直接落到场景 · 实测结论" },
+        { heading: "代价", content: "第三方壳还在，但入口不在它们手里。" },
+        { heading: "证据", content: "公开页面只确认了桌面入口，没有确认收入。" },
+      ],
       cta: "入口已经变了",
       firstReplyLinks: ["https://openai.com/news/"],
     });
     const parsed = parseDraftFromAIResponse(raw);
     if (!parsed.ok) throw new Error(parsed.reason);
-    expect(parsed.draft.activeTitle).toBe("OpenAI 新动向");
-    expect(parsed.draft.intro).toBe("这事比想象严重");
+    expect(parsed.draft.activeTitle).toContain("先说人话");
+    expect(parsed.draft.activeTitle).toContain("·");
+    expect(parsed.draft.intro).toContain("不得不说");
   });
 
   it("compiles selected intel and builds 5-dimension intel prompt", () => {
@@ -223,6 +229,8 @@ describe("research, ranked Chinese summaries, and 4-type angle helpers", () => {
 以前要先搜素材再列大纲再填段落。
 ## 质量没有跟着变好
 更长的段落不等于更有用。
+## 出处要能打开
+没有链接的数字不能进正文。
 结尾：模型能把结构写满，写不满判断。
 封面标题：写作流程被压扁
 封面副标题：判断还是得自己下
@@ -235,6 +243,7 @@ https://example.com/grok`;
     expect(parsed.draft.sections.map((section) => section.heading)).toEqual([
       "写作流程被压成一次对话",
       "质量没有跟着变好",
+      "出处要能打开",
     ]);
     expect(parsed.draft.sections[1].content).toBe("更长的段落不等于更有用。");
     expect(parsed.draft.cta).toBe("模型能把结构写满，写不满判断。");
@@ -250,6 +259,10 @@ https://example.com/grok`;
 - 创作者不该再自己排结构了引言﹕模型变强之后，卡住的是判断。
 ## 写作流程被压成一次对话
 判断仍然得自己下。
+## 结构不是判断
+模型把提纲写满，判断还是作者的。
+## 出处要能打开
+没有链接的数字不能进正文。
 结尾：模型能把结构写满，写不满判断。`;
     const parsed = parseDraftFromAIResponse(raw);
     if (!parsed.ok) throw new Error(parsed.reason);
@@ -260,7 +273,7 @@ https://example.com/grok`;
   });
 
   it("repairs trailing commas in fenced draft JSON", () => {
-    const raw = "```json\n{\"activeTitle\":\"能解析\",\"intro\":\"开头\",\"sections\":[{\"heading\":\"事实\",\"content\":\"内容\",}],\"cta\":\"收束\",}\n```";
+    const raw = "```json\n{\"activeTitle\":\"能解析\",\"intro\":\"开头\",\"sections\":[{\"heading\":\"事实\",\"content\":\"内容\",},{\"heading\":\"反方\",\"content\":\"反对意见也要写上。\"},{\"heading\":\"下一步\",\"content\":\"今天核对那一条链接。\"}],\"cta\":\"收束\",}\n```";
     const parsed = parseDraftFromAIResponse(raw);
     if (!parsed.ok) throw new Error(parsed.reason);
     expect(parsed.draft.activeTitle).toBe("能解析");
@@ -281,6 +294,10 @@ https://example.com/grok`;
 Intro: The shipment halt showed up first in customer emails, not in a keynote.
 ## What actually stopped
 Reuters reported that some Southeast Asia orders were held. That is the fact. The rest is people guessing about demand.
+## Who pays
+Cloud buyers lose a delivery date, not a slogan.
+## What to do
+Check the order email before repeating the headline.
 Ending: The scarce thing is delivered compute, not another narrative.
 Cover title: Shipments paused
 Cover subtitle: Compute got harder to buy
@@ -307,7 +324,12 @@ https://www.reuters.com/technology/nvidia-pause`;
           heading: "Where it sits",
           content: "The model holds the diff and the test output.",
           zhGloss: "模型能同时看见 diff 和测试输出。",
+          paragraphs: [
+            { id: "p-s1-1", en: "The model holds the diff and the test output.", zhGloss: "模型能同时看见 diff 和测试输出。" },
+          ],
         },
+        { heading: "What it does not do", content: "It does not merge the patch for you." },
+        { heading: "What you check", content: "You still read the diff before you ship it." },
       ],
       cta: "Check the patch yourself.",
       ctaZhGloss: "补丁仍要自己看。",
